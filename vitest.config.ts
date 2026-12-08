@@ -61,18 +61,20 @@ export default defineConfig({
         // 语句 46.71 / 分支 31.88 / 函数 30.08 / 行 47.66（122 个 .vue，coverage 口径）。
         // [CT-4/SearchBar] unexpected width NaN 回归用例补齐（2026-11-27）后实测：
         // 语句 47.75 / 分支 33.16 / 函数 30.76 / 行 48.75（122 个 .vue，coverage 口径）。
-        // [批次1/S1–S4+search启用] 实测（2026-12-08，[HALT] 批准）：
-        // 语句 52.04 / 分支 38.83 / 函数 36.25 / 行 53.24（123 个 .vue，coverage 口径；
-        // +1 = 工作树新增 ChangePasswordDialog.vue）。四阈值同批上调；文档侧漂移
-        // （2026-11-27 上调未回写）由 frontend-testing-rules.md v1.12 一并补记。
+        // [批次1/S1–S4+search启用] 阈值处置（2026-12-08）：本地工作树实测 52.04/38.83/36.25/53.24
+        // 曾拟上调，但 CI 纯提交态 .vue 仅 48.15/33.59/31.21/49.18——差量源自他人 WIP 两个
+        // 未提交 spec（editFormRouteContract + ChangePasswordDialog，62 例）；工作树口径不可
+        // 作棘轮基线（须锚定可独立复现的提交态）。故**维持 47.4/32.8/30.4/48.4**（对纯提交态
+        // 全过）；WIP 提交后覆盖率自然上移，届时按 T14 口径 floor_0.1(实测−0.30) 重议上调。
+        // 文档侧漂移（2026-11-27 上调未回写）由 frontend-testing-rules.md v1.12 补记。
         // 阈值取值口径（T14 v1.11 起）：阈值 = 实测 − 0.30pt 缓冲，按 0.1 粒度向下取整，
         // 保证实测与阈值之间恒留 ≥0.30pt 余量；取代 v1.9 的「仅留取整残差 0.00~0.09pt」
         // 口径——余量过薄正是 MA-23 N-11（余量仅 0.03pt、微小波动即击穿门禁）的根因。
         'src/**/*.vue': {
-          statements: 51.7,
-          branches: 38.5,
-          functions: 35.9,
-          lines: 52.9,
+          statements: 47.4,
+          branches: 32.8,
+          functions: 30.4,
+          lines: 48.4,
         },
       },
     },
