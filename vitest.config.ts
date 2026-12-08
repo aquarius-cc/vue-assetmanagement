@@ -61,14 +61,18 @@ export default defineConfig({
         // 语句 46.71 / 分支 31.88 / 函数 30.08 / 行 47.66（122 个 .vue，coverage 口径）。
         // [CT-4/SearchBar] unexpected width NaN 回归用例补齐（2026-11-27）后实测：
         // 语句 47.75 / 分支 33.16 / 函数 30.76 / 行 48.75（122 个 .vue，coverage 口径）。
+        // [批次1/S1–S4+search启用] 实测（2026-12-08，[HALT] 批准）：
+        // 语句 52.04 / 分支 38.83 / 函数 36.25 / 行 53.24（123 个 .vue，coverage 口径；
+        // +1 = 工作树新增 ChangePasswordDialog.vue）。四阈值同批上调；文档侧漂移
+        // （2026-11-27 上调未回写）由 frontend-testing-rules.md v1.12 一并补记。
         // 阈值取值口径（T14 v1.11 起）：阈值 = 实测 − 0.30pt 缓冲，按 0.1 粒度向下取整，
         // 保证实测与阈值之间恒留 ≥0.30pt 余量；取代 v1.9 的「仅留取整残差 0.00~0.09pt」
         // 口径——余量过薄正是 MA-23 N-11（余量仅 0.03pt、微小波动即击穿门禁）的根因。
         'src/**/*.vue': {
-          statements: 47.4,
-          branches: 32.8,
-          functions: 30.4,
-          lines: 48.4,
+          statements: 51.7,
+          branches: 38.5,
+          functions: 35.9,
+          lines: 52.9,
         },
       },
     },

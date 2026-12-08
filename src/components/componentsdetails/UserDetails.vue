@@ -102,7 +102,7 @@
       mode="from-employee"
       :employee-jobcode="bindEmployeeJobcode"
       :employee-name="bindEmployeeName"
-      @success="smartListRef?.refresh()"
+      @saved="smartListRef?.refresh()"
     />
   </div>
 </template>

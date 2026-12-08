@@ -26,6 +26,7 @@ vi.mock('element-plus', () => ({
 }))
 
 import AuthUserManage from '../AuthUserManage.vue'
+import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 
 const stubs = {
   'el-card': { template: '<div class="el-card"><slot name="header" /><slot /></div>' },
@@ -114,5 +115,33 @@ describe('AuthUserManage [M-27/M-25]', () => {
     await flushPromises()
 
     expect(doLayout).toHaveBeenCalledTimes(1)
+  })
+
+  // [S4] 捕获型实现：原全量 vi.fn() 为盲区——组件回调从不执行、搜索参数装配
+  // 语义无人测试（照 BindAuthUserDialog.spec 的 mock.calls 捕获先例）。
+  // 修复前必红：清空后旧语义沿用旧词，最后一次 getList 仍带 search 键。
+  it('[S4] 输入关键词携带 search，清空后最后一次请求无 search 键', async () => {
+    getListMock.mockResolvedValue([])
+    mountPage()
+    await flushPromises()
+
+    // 捕获组件 setup 期注册的 (source ref, callback)
+    const registered = vi.mocked(useDebouncedSearch).mock.calls[0] as unknown as [
+      { value: string },
+      (value: string) => void,
+    ]
+
+    registered[0].value = 'alice'
+    registered[1]('alice')
+    await flushPromises()
+    expect(getListMock).toHaveBeenLastCalledWith(expect.objectContaining({ search: 'alice' }))
+
+    // 清空：修复前 undefined 沿用旧词（红）；修复后显式 {} 清空（绿）
+    registered[0].value = ''
+    registered[1]('')
+    await flushPromises()
+    const lastParams = getListMock.mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(lastParams).toMatchObject({ page: 1 })
+    expect('search' in lastParams).toBe(false)
   })
 })

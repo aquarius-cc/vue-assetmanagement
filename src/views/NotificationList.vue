@@ -255,8 +255,12 @@ onMounted(() => {
       </el-table>
 
       <!-- 分页 -->
+      <!-- [S1/G-①] 单向绑定（:page）：v-model 会先经 update:page 写回、current-change 后至，
+           等值守卫必命中致请求不发出（EP pagination.mjs:168-171 直证）；契约注释见
+           usePagedList.ts changePage。同型勿动：ContactsView:89 / RoleManage:86 /
+           AuthUserManage:99 绑 refresh 别名（无守卫），行为正常 -->
       <CommonPagination
-        v-model:page="currentPage"
+        :page="currentPage"
         v-model:page-size="pageSize"
         :total="total"
         layout="total, sizes, prev, pager, next, jumper"

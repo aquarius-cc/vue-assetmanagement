@@ -12,7 +12,9 @@
  * 不测渲染、不测交互、不测样式。渲染与交互由 SmartListContainer / CommonList 的
  * 既有 spec 覆盖。刻意不做全量快照测试——快照只会把无关变更卷进来。
  */
-import { mount } from '@vue/test-utils'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { mount, flushPromises } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SmartListContainer from '@/components/commoncomponents/SmartListContainer.vue'
 import UserDetails from '../UserDetails.vue'
@@ -115,5 +117,90 @@ describe('UserDetails 搜索/导出接线（BF-047）', () => {
     expect(hoisted.createUserExcelExport).toHaveBeenCalledWith(
       expect.objectContaining({ getList: hoisted.getList }),
     )
+  })
+})
+
+// ===== [S3] 绑定账号接线（修复前必红：② emit('saved') 无监听——源码监听 @success；
+// ③ 静态断言 @saved 缺席。① 验证既有接线（前后均绿，防回归）。夹具按 R1 审定的
+// 口径：保留 shallow + SmartListContainer/BindAuthUserDialog/el-button 三个显式桩
+// （显式优先于自动）；useKeepAliveReload 的 watch 非 immediate 且 mock 路由无
+// keepAlive meta → refresh spy 仅经 @saved 发射触发，无挂载期假绿。=====
+describe('UserDetails · 绑定账号接线（S3）', () => {
+  const BIND_ROW = { employee_jobcode: 'EMP001', employee_name: '张三' }
+
+  // SmartListContainer 行为桩：渲染默认插槽并注入 selectedRows（满足绑定按钮
+  // disabled 条件 length===1）；refresh spy 证明 @saved 接线。
+  const makeStub = (refreshSpy: ReturnType<typeof vi.fn>) => ({
+    name: 'SmartListContainer',
+    data: () => ({
+      payload: {
+        data: [],
+        loading: false,
+        currentPage: 1,
+        pageSize: 20,
+        search: '',
+        total: 0,
+        columns: [],
+        pageSizeOptions: [20],
+        handleSizeChange: () => undefined,
+        handleCurrentChange: () => undefined,
+        performSearch: async () => ({ count: 0, results: [] }),
+        handleSelectionChange: () => undefined,
+        selectedRows: [BIND_ROW],
+      },
+    }),
+    methods: { refresh: refreshSpy },
+    template: '<div class="slc-stub"><slot v-bind="payload" /></div>',
+  })
+
+  it('点击「绑定账号」→ 弹窗收到 mode/employeeJobcode；emit saved → 列表刷新；源码含 @saved 无 @success', async () => {
+    const refreshSpy = vi.fn()
+    const wrapper = mount(UserDetails, {
+      shallow: true,
+      global: {
+        stubs: {
+          SmartListContainer: makeStub(refreshSpy),
+          BindAuthUserDialog: {
+            name: 'BindAuthUserDialog',
+            props: ['visible', 'mode', 'employeeJobcode', 'employeeName'],
+            emits: ['update:visible', 'saved'],
+            template: '<div class="bad-stub" />',
+          },
+          'el-button': {
+            name: 'ElButton',
+            props: ['type', 'link', 'disabled', 'loading', 'size'],
+            emits: ['click'],
+            template:
+              '<button class="el-button" :disabled="disabled" @click="$emit(\'click\', $event)"><slot /></button>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    // ① 既有接线（前后均绿）：点「绑定账号」写入行数据并打开弹窗
+    const bindBtn = wrapper.findAll('button').find((b) => b.text() === '绑定账号')
+    expect(bindBtn, '绑定账号按钮应在场').toBeDefined()
+    await bindBtn!.trigger('click')
+    await flushPromises()
+
+    const dlg = wrapper.findComponent({ name: 'BindAuthUserDialog' })
+    expect(dlg.exists()).toBe(true)
+    expect(dlg.props('mode')).toBe('from-employee')
+    expect(dlg.props('employeeJobcode')).toBe('EMP001')
+    expect(dlg.props('visible')).toBe(true)
+
+    // ② 修复前必红：源码监听 @success，emit('saved') 不触发刷新
+    await dlg.vm.$emit('saved')
+    await flushPromises()
+    expect(refreshSpy).toHaveBeenCalledTimes(1)
+
+    // ③ 修复前必红：静态断言（防回潮）
+    const source = readFileSync(
+      resolve(process.cwd(), 'src/components/componentsdetails/UserDetails.vue'),
+      'utf-8',
+    )
+    expect(source).toContain('@saved')
+    expect(source).not.toContain('@success')
   })
 })

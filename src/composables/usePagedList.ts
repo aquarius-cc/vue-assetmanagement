@@ -68,7 +68,7 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
   const currentPage = ref(1)
   const pageSize = ref(DEFAULT_PAGE_SIZE)
 
-  let lastExtraParams: Record<string, unknown> | undefined
+  let lastExtraParams: Record<string, unknown> = {}
 
   // [M-14] 请求序号：仅最新请求的响应写入状态，丢弃慢响应防止覆盖新数据
   // 范式同 createEntityStore listRequestSeq / dashboard trendRequestId
@@ -104,11 +104,10 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
     }
   }
 
-  /** 执行搜索（缓存搜索条件，翻页时复用） */
-  const search = async (extraParams?: Record<string, unknown>) => {
-    if (extraParams !== undefined) {
-      lastExtraParams = extraParams
-    }
+  /** 执行搜索：undefined/省略 = 清空条件（缓存重置为空对象）；沿用当前条件请用 refresh()。
+   * [S4] 旧语义「沿用上次参数」致清空搜索框后仍带旧词请求，无法恢复全量列表。 */
+  const search = async (extraParams: Record<string, unknown> = {}) => {
+    lastExtraParams = extraParams
     currentPage.value = 1
     lastLoadedPage = 1 // [AUD-48] 新查询重置锚：搜索失败回第 1 页
     await fetchList({ page: currentPage.value, page_size: pageSize.value, ...lastExtraParams })
@@ -116,6 +115,10 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
 
   /** 切换页码 */
   const changePage = async (page: number) => {
+    // [S1 契约] 调用方分页器必须单向绑定（:page / :current-page）：EP 先 emit
+    // update:current-page 再 emit current-change（pagination.mjs:168-171），双向绑定
+    // 会让 ref 在守卫前被写回 → 本函数早退、请求不发出。单向绑定使守卫与 emit
+    // 时序解耦，两种顺序均成立。
     if (page === currentPage.value) return
     currentPage.value = page
     await fetchList({ page: currentPage.value, page_size: pageSize.value, ...lastExtraParams })
@@ -126,7 +129,7 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
     currentPage.value = 1
     total.value = 0
     list.value = []
-    lastExtraParams = undefined
+    lastExtraParams = {}
   }
 
   /** [S10/M-14] 刷新当前页（保持页码与筛选；供写操作后重载，search 会重置页码故单列） */

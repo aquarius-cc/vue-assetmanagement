@@ -143,8 +143,12 @@
       </el-table>
     </div>
 
+    <!-- [S2/G-①] 单向绑定（:current-page）：v-model 先经 update:current-page 写回、
+         current-change 后至，等值守卫必命中 → 请求不发出 + cache.reset() 不执行
+         （展开态/子明细残留）；契约注释见 useGroupedAssetList.ts changePage。
+         真实链路用例见 GroupedAssetTable.spec「汇总分页真实链路」 -->
     <el-pagination
-      v-model:current-page="currentPage"
+      :current-page="currentPage"
       class="grouped-asset-table__pagination"
       :page-size="pageSize"
       :total="summaryTotal"

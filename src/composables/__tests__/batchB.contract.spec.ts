@@ -180,6 +180,30 @@ describe('M-14 usePagedList seq 守卫', () => {
     expect(pageCalls).toEqual([1, 2, 2])
     expect(currentPage.value).toBe(2)
   })
+
+  // [S4] search 语义契约：undefined/省略 = 清空条件（旧语义为「沿用上次参数」
+  // → 清空搜索框后仍带旧搜索词请求，无法恢复全量列表；沿用职责由 refresh() 承担）。
+  // 修复前必红：裸 search() 后最后参数仍带 search:'旧词'。
+  it('S4 语义：裸 search() 清空条件——最后参数无 search 键且回第 1 页', async () => {
+    const fetcher = vi.fn().mockResolvedValue({ results: ['x'], count: 1 })
+
+    const { search, changePage, currentPage } = usePagedList<string>({
+      fixedParams: {},
+      fetcher,
+      errorMessage: 'fail',
+      tag: 'test',
+    })
+
+    await search({ search: '旧词' })
+    await changePage(2) // page=2 携带缓存旧词
+    expect(fetcher.mock.calls.at(-1)?.[0]).toMatchObject({ page: 2, search: '旧词' })
+
+    await search() // 裸调用 = 清空条件（S4 语义修复落点）
+    const lastParams = fetcher.mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(lastParams).toMatchObject({ page: 1 })
+    expect('search' in lastParams).toBe(false) // 判别：修复前带旧词 → 红
+    expect(currentPage.value).toBe(1)
+  })
 })
 
 // ======================== M-17 auditLogStore seq 守卫 ========================

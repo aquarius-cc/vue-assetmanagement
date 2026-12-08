@@ -153,6 +153,10 @@ export function useGroupedAssetList(options: GroupedAssetListOptions = {}): Grou
 
   /** 切换汇总页码（清空明细缓存与展开态；选中集按 asset_code 平铺留存） */
   const changePage = async (page: number): Promise<void> => {
+    // [S1 契约] 调用方分页器必须单向绑定（:page / :current-page）：EP 先 emit
+    // update:current-page 再 emit current-change（pagination.mjs:168-171），双向绑定
+    // 会让 ref 在守卫前被写回 → 本函数早退、请求不发出、cache.reset() 不执行。
+    // 单向绑定使守卫与 emit 时序解耦，两种顺序均成立。
     if (page === currentPage.value) return
     currentPage.value = page
     cache.reset()

@@ -22,6 +22,7 @@
 import { mount } from '@vue/test-utils'
 import { computed } from 'vue'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { ElPagination } from 'element-plus'
 import gatSource from '../GroupedAssetTable.vue?raw'
 
 const { mockGetGroupedAssets, mockGetGroupChildren, mockLogError, mockDoLayout } = vi.hoisted(
@@ -223,6 +224,27 @@ function mountTable() {
     props: { detailColumns: DETAIL_COLUMNS },
     slots: { physical_quantity: '<span class="qty-probe">1</span>' },
     global: globalMount,
+  })
+}
+
+// ===== [S2/G-①] 真实分页器挂载配置（汇总翻页用例专用）=====
+// G-①：不 stub 分页器——globalMount.stubs 剔除 el-pagination 空壳桩（Object.entries
+// 过滤，类型安全无 delete），显式注册真实 ElPagination（本仓 vitest 无 auto-import，
+// 模板 <el-pagination> 不显式注册不可解析）。既有用例仍走 globalMount（零改动）；
+// 两配置唯一结构差异 = 分页桩。
+const pagerStubs = Object.fromEntries(
+  Object.entries(globalMount.stubs).filter(([name]) => name !== 'el-pagination'),
+)
+const globalMountRealPager = {
+  ...globalMount,
+  stubs: pagerStubs,
+  components: { ElPagination },
+}
+
+function mountTableRealPager() {
+  return mount(GroupedAssetTable, {
+    props: { detailColumns: DETAIL_COLUMNS },
+    global: globalMountRealPager,
   })
 }
 
@@ -648,5 +670,43 @@ describe('GroupedAssetTable · 组批删防重（M-FE-02）', () => {
 
     await wrapper.setProps({ batchDeleting: false })
     expect(deleteBtn.attributes('disabled')).toBeUndefined()
+  })
+})
+
+describe('GroupedAssetTable · 汇总分页真实链路（S2/G-①）', () => {
+  // 修复前必红直证：v-model:current-page 先经 update:current-page 写回 currentPage、
+  // current-change 后至 → changePage 等值守卫必命中 → ①请求永不发出 ②cache.reset()
+  // 不执行（展开态/子明细残留）。修复（:current-page 单向绑定）后绿（守卫读未污染
+  // ref）。真实 ElPagination 不 stub；composable 层缓存清理已有专案
+  // （useGroupedAssetList.spec「clears children cache on summary paging」），此处锁组件级链路。
+  it('点第 2 页发出 page=2 请求并清空展开态（真实分页器，修复前必红）', async () => {
+    mockGetGroupedAssets.mockResolvedValue(paged([SUMMARY_MULTI], 25)) // total=25/page_size=20 → 2 页
+    const wrapper = mountTableRealPager()
+    await flush()
+
+    // 真实分页器在场且渲染页码
+    expect(wrapper.find('.grouped-asset-table__pagination .el-pager').exists()).toBe(true)
+
+    // 先展开一组（cache.reset 需有可清对象；走 EP expand-change 真实通道，复用既有助手）
+    await expandGroup(wrapper, SUMMARY_MULTI)
+    const capturedBefore = (
+      wrapper.vm as unknown as { captureSession: () => { expandedKeys: string[] } }
+    ).captureSession()
+    expect(capturedBefore.expandedKeys).toEqual([KEY_MULTI])
+
+    // 展开后重查页码（排除 DOM diff 后引用过期），清空调用记录再点第 2 页
+    const page2 = wrapper.findAll('.el-pager li').find((li) => li.text() === '2')
+    expect(page2, 'total=25 应渲染页码 2').toBeDefined()
+    mockGetGroupedAssets.mockClear()
+    await page2!.trigger('click')
+    await flush()
+
+    // 判别①：page=2 请求发出（修复前守卫必命中 → Number of calls: 0）
+    expect(mockGetGroupedAssets).toHaveBeenCalledWith(expect.objectContaining({ page: 2 }))
+    // 判别②：cache.reset() 已清空展开态（修复前残留 → 红）
+    const capturedAfter = (
+      wrapper.vm as unknown as { captureSession: () => { expandedKeys: string[] } }
+    ).captureSession()
+    expect(capturedAfter.expandedKeys).toEqual([])
   })
 })

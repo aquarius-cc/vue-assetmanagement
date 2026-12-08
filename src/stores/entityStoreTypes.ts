@@ -130,7 +130,14 @@ export interface EntityStore<T, Q extends PaginationQuery = PaginationQuery> {
 
   // CRUD 方法
   // M-16：seq 过期时返回 undefined（非 []），视图判空后保留现有数据
-  getList: (params?: Q) => Promise<T[] | undefined>
+  // [S3] 漂移订正：options 第二参与工厂实现签名对齐（createEntityStore.ts:211-214，
+  // M-05 silent / BF-138#2 silent 豁免 seq）——订正前接口仅单参，显式接口 store
+  // 以双参调 getList 即 TS2554（BindAuthUserDialog 候选源首次暴露）。可选参数，
+  // 既有单参调用零回归。
+  getList: (
+    params?: Q,
+    options?: { silent?: boolean; _retried?: boolean },
+  ) => Promise<T[] | undefined>
   getById: (id: string) => Promise<T | null>
   getNameByCode: (code: string) => Promise<string | null>
   getByName: (name: string) => Promise<T[]>

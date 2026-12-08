@@ -38,6 +38,7 @@ vi.mock('element-plus', () => ({
 }))
 
 import RoleManage from '../RoleManage.vue'
+import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { logError } from '@/utils/logger'
 import { ElMessage } from 'element-plus'
@@ -192,5 +193,34 @@ describe('RoleManage [M-27/M-25]', () => {
     // 静态防回潮：组件源码不得再出现 ElMessage.error
     const source = readFileSync(resolve(process.cwd(), 'src/views/system/RoleManage.vue'), 'utf-8')
     expect(source).not.toContain('ElMessage.error')
+  })
+
+  // [S4] 捕获型实现：原全量 vi.fn() 为盲区——组件回调从不执行、搜索参数装配语义
+  // 无人测试（照 BindAuthUserDialog.spec 的 mock.calls 捕获先例）。修复前必红：
+  // 清空后旧语义沿用旧词，最后一次 getList 仍带 search 键。
+  it('[S4] 输入关键词携带 search，清空后最后一次请求无 search 键', async () => {
+    getListMock.mockResolvedValue([])
+    mountPage()
+    await flushPromises()
+
+    // 捕获组件 setup 期注册的 (source ref, callback)
+    const registered = vi.mocked(useDebouncedSearch).mock.calls[0] as unknown as [
+      { value: string },
+      (value: string) => void,
+    ]
+
+    // 输入关键词：组件回调读 searchKeyword.value → search({search:...})
+    registered[0].value = '测试角色'
+    registered[1]('测试角色')
+    await flushPromises()
+    expect(getListMock).toHaveBeenLastCalledWith(expect.objectContaining({ search: '测试角色' }))
+
+    // 清空：修复前 undefined 沿用旧词（红）；修复后显式 {} 清空（绿）
+    registered[0].value = ''
+    registered[1]('')
+    await flushPromises()
+    const lastParams = getListMock.mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(lastParams).toMatchObject({ page: 1 })
+    expect('search' in lastParams).toBe(false)
   })
 })

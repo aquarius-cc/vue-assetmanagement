@@ -208,7 +208,7 @@ const {
 
 // 使用防抖搜索 composable
 useDebouncedSearch(searchKeyword, () => {
-  search(searchKeyword.value.trim() ? { search: searchKeyword.value.trim() } : undefined)
+  search(searchKeyword.value.trim() ? { search: searchKeyword.value.trim() } : {})
 })
 
 // [S10] 写操作/弹窗保存后的重载别名（保持当前页语义，模板零改动）
@@ -216,7 +216,7 @@ const fetchAuthUsers = refresh
 
 // [M-3] 改每页条数回第 1 页（消解 EP size-change/current-change 双触发下页码语义分叉）
 const handleSizeChange = () => {
-  search(searchKeyword.value.trim() ? { search: searchKeyword.value.trim() } : undefined)
+  search(searchKeyword.value.trim() ? { search: searchKeyword.value.trim() } : {})
 }
 
 const formatDate = (dateStr: string) => {

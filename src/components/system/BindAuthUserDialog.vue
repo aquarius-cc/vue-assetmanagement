@@ -1,11 +1,12 @@
 <!--
-@file 绑定认证用户弹窗，支持查看绑定状态、解绑和替换绑定用户
+@file 绑定认证用户弹窗，支持查看绑定状态、绑定、解绑和替换绑定用户（双模式）
 @component BindAuthUserDialog.vue
 @usedBy
-  - views/system/UserManagementPage.vue: 用户管理页面中绑定认证用户弹窗
-  - views/system/AuthUserManage.vue: 认证用户管理页面中绑定认证用户弹窗
+  - components/componentsdetails/UserDetails.vue: 员工管理页「绑定账号」（mode=from-employee）
+  - views/system/AuthUserManage.vue: 认证用户管理页绑定弹窗（mode=from-authuser）
 @dependsOn
-  - stores/authUserStore: useAuthUserStore 认证用户绑定/解绑/替换接口
+  - stores/authUserStore: useAuthUserStore 认证用户绑定/解绑/替换/列表接口
+  - utils/pagination: DEFAULT_SUGGESTION_LIMIT 联想条数上限（MA-21）
 -->
 <template>
   <el-dialog
@@ -50,20 +51,31 @@
       </template>
       <template v-else>
         <div class="search-section">
-          <el-input v-model="searchKeyword" placeholder="搜索员工姓名或工号" clearable />
-          <div v-if="searchResults.length" class="search-results">
+          <!-- [S3] placeholder 按 mode 分流：from-employee 搜认证账号而非员工 -->
+          <el-input
+            v-model="searchKeyword"
+            :placeholder="mode === 'from-employee' ? '搜索认证用户名或邮箱' : '搜索员工姓名或工号'"
+            clearable
+          />
+          <!-- [S3] BindCandidate 统一候选渲染（DR-2 单列表模板）；StatusTag 仅 status 存在时渲染 -->
+          <div v-if="candidates.length" class="search-results">
             <div
-              v-for="emp in searchResults"
-              :key="emp.employee_jobcode"
+              v-for="cand in candidates"
+              :key="cand.key"
               class="search-item"
-              @click="handleSelectEmployee(emp)"
+              @click="handleSelectCandidate(cand)"
             >
-              <span class="emp-name">{{ emp.employee_name }}</span>
-              <span class="emp-jobcode">{{ emp.employee_jobcode }}</span>
-              <StatusTag :status="emp.employee_status" map-type="employee" size="small" />
+              <span class="emp-name">{{ cand.label }}</span>
+              <span class="emp-jobcode">{{ cand.sub }}</span>
+              <StatusTag
+                v-if="cand.status"
+                :status="cand.status"
+                map-type="employee"
+                size="small"
+              />
             </div>
           </div>
-          <div v-else-if="searchKeyword && !searching && !selectedEmployee" class="empty-tip">
+          <div v-else-if="searchKeyword && !searching && !selectedCandidate" class="empty-tip">
             无匹配结果
           </div>
         </div>
@@ -71,26 +83,17 @@
     </template>
     <template #footer>
       <el-button @click="$emit('update:visible', false)">取消</el-button>
-      <template v-if="!boundEmployee && mode === 'from-authuser'">
-        <el-button
-          type="primary"
-          :disabled="!selectedEmployee"
-          :loading="actionLoading"
-          @click="handleBind"
-        >
-          绑定
-        </el-button>
-      </template>
-      <template v-else-if="showSearch">
-        <el-button
-          type="primary"
-          :disabled="!selectedEmployee"
-          :loading="actionLoading"
-          @click="handleReplace"
-        >
-          确认替换
-        </el-button>
-      </template>
+      <!-- [S3] 双模式统一单按钮：!boundEmployee 时两种 mode 均有绑定入口（修复：
+           旧版仅 from-authuser 渲染提交按钮，from-employee 无任何入口）；showSearch 走替换 -->
+      <el-button
+        v-if="!boundEmployee || showSearch"
+        type="primary"
+        :disabled="!selectedCandidate"
+        :loading="actionLoading"
+        @click="showSearch ? handleReplace() : handleBind()"
+      >
+        {{ showSearch ? '确认替换' : '绑定' }}
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -100,7 +103,8 @@ import { ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthUserStore } from '@/stores/authUserStore'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
-import type { BoundEmployee } from '@/types/authuser'
+import { DEFAULT_SUGGESTION_LIMIT } from '@/utils/pagination'
+import type { AuthUser, BoundEmployee } from '@/types/authuser'
 import type { Employee } from '@/types/user'
 import StatusTag from '@/components/commoncomponents/StatusTag.vue'
 
@@ -125,13 +129,25 @@ const emit = defineEmits<{
 
 const authUserStore = useAuthUserStore()
 
+/** [S3] 统一候选模型（DR-2：单列表模板服务双模式）：
+ * value=提交值（from-authuser=employee_jobcode；from-employee=auth_username）；
+ * status 仅 from-authuser 有值（员工状态），from-employee 为 undefined 不渲染 StatusTag */
+interface BindCandidate {
+  key: string
+  label: string
+  sub: string
+  display: string
+  value: string
+  status?: string
+}
+
 const loading = ref(false)
 const actionLoading = ref(false)
 const boundEmployee = ref<BoundEmployee | null>(null)
 const searchKeyword = ref('')
-const searchResults = ref<Employee[]>([])
+const candidates = ref<BindCandidate[]>([])
 const searching = ref(false)
-const selectedEmployee = ref<Employee | null>(null)
+const selectedCandidate = ref<BindCandidate | null>(null)
 const showSearch = ref(false)
 
 const dialogTitle = ref('绑定用户')
@@ -140,22 +156,56 @@ const dialogTitle = ref('绑定用户')
 // 该检索必然无命中并把空态提示打回已选状态；置 suppress 标志跳过这一次回调。
 let suppressNextSearch = false
 
-// 使用防抖搜索 composable
+// [S3] 候选映射：员工 → BindCandidate（「姓名 (工号)」回填格式逐字保留，BF-095 用例断言）
+const mapEmployeeToCandidate = (emp: Employee): BindCandidate => ({
+  key: emp.employee_jobcode,
+  label: emp.employee_name,
+  sub: emp.employee_jobcode,
+  display: `${emp.employee_name} (${emp.employee_jobcode})`,
+  value: emp.employee_jobcode,
+  status: emp.employee_status,
+})
+
+// [S3] 候选映射：认证账号 → BindCandidate（from-employee 提交值 = auth_username）
+const mapAuthUserToCandidate = (u: AuthUser): BindCandidate => {
+  const sub = u.email || ''
+  return {
+    key: `auth-${u.auth_id}-${u.auth_username}`,
+    label: u.auth_username,
+    sub,
+    display: sub ? `${u.auth_username} (${sub})` : u.auth_username,
+    value: u.auth_username,
+  }
+}
+
+// 使用防抖搜索 composable（[S3] 候选源按 mode 分流，见下）
 useDebouncedSearch(searchKeyword, async (value) => {
   if (suppressNextSearch) {
     suppressNextSearch = false
     return
   }
   if (!value.trim()) {
-    searchResults.value = []
-    selectedEmployee.value = null
+    candidates.value = []
+    selectedCandidate.value = null
     return
   }
   searching.value = true
   try {
-    searchResults.value = await authUserStore.searchEmployees(value.trim())
+    if (props.mode === 'from-employee') {
+      // from-employee 候选源 = 未绑定认证账号：silent 防回写共享 store 态（M-05
+      // 契约），?? [] 兜 stale 语义（BF-138#2：非 silent 与列表页共享 seq 互作废）
+      const list =
+        (await authUserStore.getList(
+          { page: 1, page_size: DEFAULT_SUGGESTION_LIMIT, search: value.trim() },
+          { silent: true },
+        )) ?? []
+      candidates.value = list.filter((u) => !u.bound_employee).map(mapAuthUserToCandidate)
+    } else {
+      const emps = await authUserStore.searchEmployees(value.trim())
+      candidates.value = emps.map(mapEmployeeToCandidate)
+    }
   } catch {
-    searchResults.value = []
+    candidates.value = []
   } finally {
     searching.value = false
   }
@@ -188,31 +238,35 @@ watch(
     if (val) {
       boundEmployee.value = null
       searchKeyword.value = ''
-      searchResults.value = []
-      selectedEmployee.value = null
+      candidates.value = []
+      selectedCandidate.value = null
       showSearch.value = false
       loadBindStatus()
     }
   },
 )
 
-const handleSelectEmployee = (emp: Employee) => {
+const handleSelectCandidate = (cand: BindCandidate) => {
   suppressNextSearch = true
-  selectedEmployee.value = emp
-  searchKeyword.value = `${emp.employee_name} (${emp.employee_jobcode})`
-  searchResults.value = []
+  selectedCandidate.value = cand
+  searchKeyword.value = cand.display
+  candidates.value = []
 }
 
 const handleBind = async () => {
-  if (!selectedEmployee.value?.employee_jobcode || !props.authUser) {
-    return
-  }
+  // [S3] 载荷按 mode 分流：from-employee 取 props.employeeJobcode（父组件已传入）、
+  // from-authuser 取候选 employee_jobcode；去除对 props.authUser 的硬依赖
+  //（from-employee 场景不传 authUser，旧版在此静默 return）
+  const jobcode =
+    props.mode === 'from-employee' ? props.employeeJobcode : (selectedCandidate.value?.value ?? '')
+  const username =
+    props.mode === 'from-employee'
+      ? (selectedCandidate.value?.value ?? '')
+      : (props.authUser?.username ?? '')
+  if (!jobcode || !username) return
   actionLoading.value = true
   try {
-    await authUserStore.bindAuthUser(
-      selectedEmployee.value.employee_jobcode,
-      props.authUser.username,
-    )
+    await authUserStore.bindAuthUser(jobcode, username)
     ElMessage.success('绑定成功')
     emit('update:visible', false)
     emit('saved')
@@ -253,13 +307,12 @@ const handleUnbind = async () => {
 }
 
 const handleReplace = async () => {
-  if (!selectedEmployee.value?.employee_jobcode || !props.authUser) return
+  // [S3] 载荷取自 BindCandidate.value（from-authuser=employee_jobcode）；仍事实限定
+  // from-authuser（showSearch 仅由已绑定分支的替换按钮触发）
+  if (!selectedCandidate.value?.value || !props.authUser) return
   actionLoading.value = true
   try {
-    await authUserStore.replaceAuthUser(
-      selectedEmployee.value.employee_jobcode,
-      props.authUser.username,
-    )
+    await authUserStore.replaceAuthUser(selectedCandidate.value.value, props.authUser.username)
     ElMessage.success('替换成功')
     emit('update:visible', false)
     emit('saved')

@@ -4,10 +4,13 @@
  * 适配为 { results, count }，store 签名零改动）。本套件锁定四场景契约。
  * el-* 显式 stub（RoleManage 同款）：el-table-column stub 不渲染行作用域插槽——
  * 真实 el-table 空数据不渲染行插槽，stub 须同行为，否则 #default="{ row }" 无参解构报错。
+ * 分页例外 [S1/G-①]：真实 CommonPagination + ElPagination（global.components 显式注册，
+ * 本仓 vitest 无 auto-import）；去 shallow + loading 指令注册；「分页」用例为修复前必红屏障。
  */
 import { mount, flushPromises } from '@vue/test-utils'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { ElPagination } from 'element-plus'
 
 const mockStore = vi.hoisted(() => ({
   notifications: [] as unknown[],
@@ -21,9 +24,12 @@ const mockStore = vi.hoisted(() => ({
 vi.mock('@/stores', () => ({
   useNotificationStore: () => mockStore,
 }))
-vi.mock('element-plus', () => ({
-  ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
-}))
+// [S1/G-①] 部分 mock：真实 ElPagination 必须是真实现（importActual 展开），仅覆写
+// ElMessage——照 GroupedAssetTable.spec 的 importActual 先例
+vi.mock('element-plus', async () => {
+  const actual = await vi.importActual<typeof import('element-plus')>('element-plus')
+  return { ...actual, ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }
+})
 vi.mock('@/utils/navigation', () => ({ safeNavigate: vi.fn() }))
 vi.mock('@/utils/Format', () => ({ formatDateTimeFull: vi.fn(() => '2026-01-01 00:00:00') }))
 
@@ -61,13 +67,8 @@ const stubs = {
     emits: ['click'],
     template: '<button class="el-button" @click="$emit(\'click\')"><slot /></button>',
   },
-  'el-pagination': { name: 'ElPagination', template: '<div class="el-pagination" />' },
-  // [C2/M-15] 分页单源接入：shallow 自动 stub 会被通用 stub 吞掉 .el-pagination 类，显式接管
-  CommonPagination: {
-    name: 'CommonPagination',
-    props: ['page', 'pageSize', 'total', 'layout', 'align', 'hideWhenEmpty'],
-    template: '<div class="el-pagination" />',
-  },
+  // [S1/G-①] 分页不再 stub：真实 CommonPagination 进 DOM，其内真实 ElPagination 经
+  // global.components 注册（无 auto-import 时 el-pagination 不可解析）
   'el-tag': { props: ['type', 'size', 'effect'], template: '<span class="el-tag"><slot /></span>' },
 }
 
@@ -82,7 +83,12 @@ const makeItem = (id: number, is_read = false) => ({
   related_url: null,
 })
 
-const mountPage = () => mount(NotificationList, { shallow: true, global: { stubs } })
+// [S1/G-①] 去 shallow（真实 CommonPagination 需渲染）；loading 指令随去 shallow 补注册
+// （NotificationList.vue:206 v-loading，否则解析告警）
+const mountPage = () =>
+  mount(NotificationList, {
+    global: { stubs, components: { ElPagination }, directives: { loading: {} } },
+  })
 
 describe('NotificationList 四场景（S10 薄适配层）', () => {
   beforeEach(() => {
@@ -113,7 +119,10 @@ describe('NotificationList 四场景（S10 薄适配层）', () => {
     expect(lastCall.keyword).toBe('资产')
   })
 
-  it('分页：el-pagination 在场且 changePage 通路绑定（翻页发起对应页请求）', async () => {
+  // [S1/G-①] 修复前必红：v-model:page 先经 update:page 写回（CommonPagination 代理）
+  // 再 current-change → changePage 等值守卫必命中 → 请求永不发出；
+  // 修复（:page 单向绑定）后绿。真实分页器，不 stub。
+  it('分页：点第 2 页发出 page=2 请求（真实分页器）', async () => {
     mockStore.pagination.total = 25
     mockStore.notifications = [makeItem(21)]
     const wrapper = mountPage()
@@ -121,10 +130,13 @@ describe('NotificationList 四场景（S10 薄适配层）', () => {
 
     expect(wrapper.find('.el-pagination').exists()).toBe(true)
     mockStore.fetchNotifications.mockClear()
-    mockStore.pagination.total = 25
-    // EP stub 不渲染页码按钮；直接以 changePage 同参语义验证（page=2 请求）
-    const pageBtns = wrapper.findAll('button')
-    expect(pageBtns.length).toBeGreaterThan(0)
+
+    const page2 = wrapper.findAll('.el-pager li').find((li) => li.text() === '2')
+    expect(page2, 'total=25/page_size=20 应渲染页码 2').toBeDefined()
+    await page2!.trigger('click')
+    await flushPromises()
+
+    expect(mockStore.fetchNotifications).toHaveBeenCalledWith(expect.objectContaining({ page: 2 }))
   })
 
   it('空态：空结果时 el-table 常驻且不抛错', async () => {
