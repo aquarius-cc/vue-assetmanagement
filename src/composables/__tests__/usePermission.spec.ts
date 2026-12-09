@@ -195,6 +195,18 @@ describe('usePermission', () => {
       expect(canManage2.value).toBe(true)
     })
 
+    it('canManageSystem ignores permission code for non-admin (M12 口径归一)', () => {
+      // [第4批·步骤6/M12] canManageSystem 收口为纯 isAdmin（角色层级，权限码双轨归零）：
+      // 持 SYSTEM_CONFIG_MANAGE 权限码的非管理员不得见系统配置菜单（与路由守卫 requiredMinRole='system_admin' 同口径）
+      mockAuthStore.userRole = 'asset_admin'
+      mockAuthStore.permissions = ['system_config:manage']
+      const { canManageSystem } = usePermission()
+
+      expect(canManageSystem.value).toBe(false)
+
+      mockAuthStore.permissions = []
+    })
+
     it('canViewAuditLog requires admin or auditor', () => {
       mockAuthStore.userRole = 'regular_user'
       const { canViewAuditLog } = usePermission()

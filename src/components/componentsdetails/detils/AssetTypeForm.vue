@@ -41,6 +41,7 @@
               <el-input
                 v-model="assetTypeForm.parent_type_code"
                 placeholder="顶级分类无需填写"
+                :disabled="isEdit"
                 clearable
               />
             </el-form-item>
@@ -51,6 +52,7 @@
                 v-model="assetTypeForm.level"
                 :min="0"
                 :max="6"
+                :disabled="isEdit"
                 controls-position="right"
                 style="width: 100%"
               />

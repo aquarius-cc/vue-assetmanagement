@@ -12,7 +12,6 @@
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { ROLE_HIERARCHY, ROLE_CODES } from '@/constants/roles'
-import { PERMISSION_CODES } from '@/constants/permissionCodes'
 
 // 角色层级定义已统一提取到 constants/roles.ts中
 // 从高到低，系统管理员 > 部门经理 > 资产管理员 > 审计员 > 普通用户
@@ -108,10 +107,13 @@ export function usePermission() {
   /** 未登记资产处理 */
   const canHandleUnregistered = computed(() => isDeptManagerOrAbove.value)
 
-  /** 系统配置（类型/仓库/合同/员工/部门/用户） */
-  const canManageSystem = computed(
-    () => isAdmin.value || hasPermission(PERMISSION_CODES.SYSTEM_CONFIG_MANAGE),
-  )
+  /**
+   * 系统配置（类型/仓库/合同/员工/部门/用户）
+   * [第4批·步骤6/M12] 收口为纯 isAdmin（角色层级）：权限码双轨归零，与路由守卫
+   * meta.requiredMinRole='system_admin' 同口径——持 SYSTEM_CONFIG_MANAGE 权限码的
+   * 非管理员不再误见菜单（原 hasPermission 分支与守卫层级判定不一致）。
+   */
+  const canManageSystem = computed(() => isAdmin.value)
 
   /** 审计日志查看 */
   const canViewAuditLog = computed(() => isAdmin.value || isAuditor.value)
