@@ -278,6 +278,16 @@ export interface AssetDetail extends Asset {
   asset_manager?: EmployeeExtended
   /** 关联硬盘序列号列表 */
   harddisk_sns: HardDiskSN[]
+  // [批次2/M2] 人员快照列（derive-both 派生，后端 AssetDetailSerializer 只读暴露）——
+  // 嵌套员工为空（SET_NULL 删除员工后）时 fallback 兜底显示姓名/工号，责任人追溯不丢失。
+  /** 资产保管人姓名快照（嵌套员工为空时兜底） */
+  asset_manager_name_snapshot?: string | null
+  /** 资产保管人工号快照（嵌套员工为空时兜底） */
+  asset_manager_jobcode_snapshot?: string | null
+  /** 资产申请人姓名快照（嵌套员工为空时兜底） */
+  asset_applicant_name_snapshot?: string | null
+  /** 资产申请人工号快照（嵌套员工为空时兜底） */
+  asset_applicant_jobcode_snapshot?: string | null
 }
 
 /**

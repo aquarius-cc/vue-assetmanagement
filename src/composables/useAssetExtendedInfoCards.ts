@@ -23,15 +23,21 @@ import { getStatusDisplay, storageMapping } from '@/utils/Format'
 export function useAssetExtendedInfoCards(assetDetail: Ref<AssetDetail | null>) {
   const applicantCard = computed<InfoCardConfig>(() => {
     const applicant = assetDetail.value?.asset_applicant
+    // [批次2/M2] 快照兜底：嵌套员工为空（SET_NULL 删除员工后）时姓名/工号回退快照列，
+    // 卡片仍可见（责任人追溯不丢失）；部门/状态/手机/办公点仍仅嵌套（快照无此维度，缺省空）。
+    const snapshotName = assetDetail.value?.asset_applicant_name_snapshot
+    const snapshotJobcode = assetDetail.value?.asset_applicant_jobcode_snapshot
+    const name = applicant?.employee_name || snapshotName
+    const jobcode = applicant?.employee_jobcode || snapshotJobcode
     return {
       title: '资产申请人信息',
       icon: 'User',
-      visible: !!applicant,
+      visible: !!(applicant || jobcode || name),
       fields: [
         [
           { label: '申请人部门', value: applicant?.employee_department_name },
-          { label: '申请人工号', value: applicant?.employee_jobcode },
-          { label: '申请人姓名', value: applicant?.employee_name },
+          { label: '申请人工号', value: jobcode },
+          { label: '申请人姓名', value: name },
         ],
         [
           {
@@ -48,15 +54,20 @@ export function useAssetExtendedInfoCards(assetDetail: Ref<AssetDetail | null>) 
 
   const managerCard = computed<InfoCardConfig>(() => {
     const manager = assetDetail.value?.asset_manager
+    // [批次2/M2] 快照兜底（同 applicantCard）：嵌套空时姓名/工号回退快照列、卡片仍可见。
+    const snapshotName = assetDetail.value?.asset_manager_name_snapshot
+    const snapshotJobcode = assetDetail.value?.asset_manager_jobcode_snapshot
+    const name = manager?.employee_name || snapshotName
+    const jobcode = manager?.employee_jobcode || snapshotJobcode
     return {
       title: '资产保管人信息',
       icon: 'User',
-      visible: !!manager,
+      visible: !!(manager || jobcode || name),
       fields: [
         [
           { label: '保管人部门', value: manager?.employee_department_name },
-          { label: '保管员工号', value: manager?.employee_jobcode },
-          { label: '保管人姓名', value: manager?.employee_name },
+          { label: '保管员工号', value: jobcode },
+          { label: '保管人姓名', value: name },
         ],
         [
           {

@@ -99,4 +99,49 @@ describe('useAssetExtendedInfoCards', () => {
     expect(descriptionCard.value.layout).toBe('description')
     expect(descriptionCard.value.fields[0][0].value).toBe('使用说明')
   })
+
+  // [批次2/M2] 快照兜底：嵌套员工为空（SET_NULL 删除员工后）+ 快照有 → 卡片仍可见，
+  // 姓名/工号取自快照列（责任人追溯不丢失）；部门/状态/手机/办公点仍仅嵌套（缺省空）。
+  it('嵌套员工空 + 快照有 → 卡片可见且姓名/工号取自快照', () => {
+    const { applicantCard, managerCard } = useAssetExtendedInfoCards(
+      detail({
+        asset_applicant: undefined,
+        asset_manager: undefined,
+        asset_applicant_name_snapshot: '申请人快照名',
+        asset_applicant_jobcode_snapshot: 'SN-APL',
+        asset_manager_name_snapshot: '保管人快照名',
+        asset_manager_jobcode_snapshot: 'SN-MGR',
+      }),
+    )
+    expect(applicantCard.value.visible).toBe(true)
+    expect(managerCard.value.visible).toBe(true)
+    const applicantFields = applicantCard.value.fields.flat()
+    expect(applicantFields.find((f) => f.label === '申请人姓名')?.value).toBe('申请人快照名')
+    expect(applicantFields.find((f) => f.label === '申请人工号')?.value).toBe('SN-APL')
+    const managerFields = managerCard.value.fields.flat()
+    expect(managerFields.find((f) => f.label === '保管人姓名')?.value).toBe('保管人快照名')
+    expect(managerFields.find((f) => f.label === '保管员工号')?.value).toBe('SN-MGR')
+    // 部门/状态/手机/办公点仍仅嵌套对象——快照兜底时缺省（undefined）
+    expect(applicantFields.find((f) => f.label === '申请人部门')?.value).toBeUndefined()
+    expect(managerFields.find((f) => f.label === '保管人手机号')?.value).toBeUndefined()
+  })
+
+  // [批次2/M2] 嵌套在场时优先嵌套（快照不覆盖活数据）——员工未删除走嵌套姓名/工号。
+  it('嵌套员工在场 → 姓名/工号优先取嵌套（快照不覆盖活数据）', () => {
+    const { managerCard } = useAssetExtendedInfoCards(
+      detail({
+        asset_manager: {
+          employee_jobcode: 'JC-LIVE',
+          employee_name: '活保管人',
+          employee_department_name: '研发部',
+          employee_status: 'active',
+        },
+        asset_manager_name_snapshot: '旧快照名',
+        asset_manager_jobcode_snapshot: 'SN-OLD',
+      }),
+    )
+    const managerFields = managerCard.value.fields.flat()
+    expect(managerFields.find((f) => f.label === '保管人姓名')?.value).toBe('活保管人')
+    expect(managerFields.find((f) => f.label === '保管员工号')?.value).toBe('JC-LIVE')
+  })
 })

@@ -67,17 +67,37 @@ describe('useRecyclePersonLinkage', () => {
       expect(name.value).toBe('John')
     })
 
-    it('triggers watch to resolve jobcode', async () => {
-      mockGetByName.mockResolvedValue([{ employee_jobcode: 'EMP-001' }])
+    // [批次2/M2] 删旧用例「triggers watch to resolve jobcode」——v2.5 删除 watch 反查链路
+    // （employees[0] 兜底是数据错误源：同名员工落库第一人），setName 不再触发按名反查。
 
-      const { setName } = useRecyclePersonLinkage(mockGetByName, mockGetById, mockOnJobcodeChange)
+    // [批次2/M2] setName 双参：传 code → 直接回显不推断（编辑态/重置）
+    it('setName 传 code 时直接回显姓名并写入工号（不触发反查）', () => {
+      const { name, setName } = useRecyclePersonLinkage(
+        mockGetByName,
+        mockGetById,
+        mockOnJobcodeChange,
+      )
+
+      setName('John', 'EMP-001')
+
+      expect(name.value).toBe('John')
+      expect(mockOnJobcodeChange).toHaveBeenCalledWith('EMP-001')
+      expect(mockGetByName).not.toHaveBeenCalled()
+    })
+
+    // [批次2/M2] setName 单参（手改）→ 清码（onJobcodeChange('')），不按名反查
+    it('setName 单参（手改）时清空工号（不反查）', () => {
+      const { name, setName } = useRecyclePersonLinkage(
+        mockGetByName,
+        mockGetById,
+        mockOnJobcodeChange,
+      )
 
       setName('John')
-      await nextTick()
-      await nextTick()
 
-      expect(mockGetByName).toHaveBeenCalledWith('John')
-      expect(mockOnJobcodeChange).toHaveBeenCalledWith('EMP-001')
+      expect(name.value).toBe('John')
+      expect(mockOnJobcodeChange).toHaveBeenCalledWith('')
+      expect(mockGetByName).not.toHaveBeenCalled()
     })
   })
 
@@ -132,30 +152,55 @@ describe('useRecyclePersonLinkage', () => {
     })
   })
 
-  describe('watch behavior', () => {
-    it('clears jobcode when name becomes empty', async () => {
-      const { name } = useRecyclePersonLinkage(mockGetByName, mockGetById, mockOnJobcodeChange)
+  // [批次2/M2] 旧「watch behavior」describe 两用例已删——依赖被删的 watch 按名反查链路
+  // （getCodeByName/employees[0] 兜底）。v2.5 无 watch：姓名清空清码由 setName 单参用例
+  // 覆盖、精确写工号由 handleSelect 用例覆盖、回显守卫由 selectPending 用例覆盖。
 
-      name.value = 'John'
+  // [批次2/M2] 核心判别：重名员工选中工号不被覆盖（旧 employees[0] 兜底 + watch 反查
+  // 会把选中后写的工号用「同名第一人」覆盖——数据错误源）。
+  describe('handleSelect 精确写工号（重名不覆盖）', () => {
+    it('重名员工选中第二人工号不被同名第一人覆盖', async () => {
+      // 同名「张三」两人：选中第二人 EMP-002
+      mockGetByName.mockResolvedValue([
+        { employee_name: '张三', employee_jobcode: 'EMP-001' },
+        { employee_name: '张三', employee_jobcode: 'EMP-002' },
+      ])
+
+      const { handleSelect, name } = useRecyclePersonLinkage(
+        mockGetByName,
+        mockGetById,
+        mockOnJobcodeChange,
+      )
+
+      handleSelect({ employee_name: '张三', employee_jobcode: 'EMP-002', value: '张三' } as never)
+      await nextTick()
       await nextTick()
 
-      name.value = ''
-      await nextTick()
-
-      expect(mockOnJobcodeChange).toHaveBeenCalledWith('')
+      // 选中即精确写 EMP-002；即便后续有按名反查也不得覆盖成 EMP-001
+      expect(name.value).toBe('张三')
+      expect(mockOnJobcodeChange).toHaveBeenCalledWith('EMP-002')
+      // v2.5 删除 watch 反查：getByName 不因选中而被再次调用覆盖工号
+      expect(mockGetByName).not.toHaveBeenCalled()
     })
 
-    it('does not call onJobcodeChange if no employees found', async () => {
-      mockGetByName.mockResolvedValue([])
+    // [批次2/M2] 选中后 el-autocomplete 触发 @update:model-value 回显姓名 → setName(单参)
+    // 须识别为「选中回显」只消费一次、不误清工号（selectPending 守卫）。
+    it('选中后回显姓名（setName 单参）不误清刚写入的工号', async () => {
+      mockGetByName.mockResolvedValue([{ employee_name: '李四', employee_jobcode: 'EMP-010' }])
 
-      const { setName } = useRecyclePersonLinkage(mockGetByName, mockGetById, mockOnJobcodeChange)
+      const { setName, handleSelect } = useRecyclePersonLinkage(
+        mockGetByName,
+        mockGetById,
+        mockOnJobcodeChange,
+      )
 
-      setName('Unknown')
-      await nextTick()
-      await nextTick()
+      handleSelect({ employee_name: '李四', employee_jobcode: 'EMP-010', value: '李四' } as never)
+      // 选中回显：el-autocomplete 把同一姓名回传 → setName 单参
+      setName('李四')
 
-      expect(mockGetByName).toHaveBeenCalledWith('Unknown')
-      expect(mockOnJobcodeChange).not.toHaveBeenCalledWith(expect.anything())
+      // 回显只消费一次：工号保持 EMP-010，不被清成 ''
+      expect(mockOnJobcodeChange).toHaveBeenNthCalledWith(1, 'EMP-010')
+      expect(mockOnJobcodeChange).not.toHaveBeenCalledWith('')
     })
   })
 })
