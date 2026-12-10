@@ -21,6 +21,8 @@ const ElTableStub = {
   name: 'ElTable',
   props: ['data', 'rowKey', 'loading', 'maxHeight', 'size', 'border', 'fit'],
   methods: {
+    // [第6批 Step 4] 差集用例需断言调用次数/参数：模块级 vi.fn 供各挂载共享引用，
+    // beforeEach 清空调用防跨用例累积（既有 13 例不断言其调用，不受影响）
     toggleRowSelection: vi.fn(),
     toggleAllSelection: vi.fn(),
     clearSelection: vi.fn(),
@@ -280,5 +282,87 @@ describe('useContainerWidth', () => {
     const wrapper = mountProbe()
     wrapper.unmount()
     expect(disconnectSpy).toHaveBeenCalled()
+  })
+})
+
+// ===== [第6批 性能③] 受控勾选差集同步（utils/tableSelection 单源，A-69） =====
+// 桩 toggleRowSelection/clearSelection 为模块级 vi.fn（本文件既有模式），跨挂载共享
+// 引用——each 用例先 mockClear 隔离调用计数；行键/参数断言以 mock.calls 为准
+//（__sel 末态由 CommonList.selection.spec 的保状态桩覆盖，此处聚焦 GACT 拆 watch
+// 后的触发源分流：'rows' 全量置位 vs 'keys' 对称差最小化）。
+
+const ROWS2 = [{ recordcode: 'RC-3', asset_code: 'ZC003' }] as AssetDetail[]
+
+// 确定性 flush：setTimeout 宏任务排空已排队的微任务链（watch 预刷新 → 组件内部
+// await nextTick → syncTableSelection 同步体），再补双 nextTick 确保后续 tick 链
+// 也排空。仅 $nextTick 双 tick 不足——onMounted 兜底同步在首个 flush 之后才完成
+//（DIAG 实证：beliefSize=0 时 onMounted 执行，同步体在其后的微任务链中跑完）。
+const flushTick = async (wrapper: ReturnType<typeof mountChild>) => {
+  await new Promise((r) => setTimeout(r, 0))
+  await wrapper.vm.$nextTick()
+  await wrapper.vm.$nextTick()
+}
+
+describe('GroupedAssetChildTable · 受控勾选差集（性能③）', () => {
+  // 隔离桩共享 vi.fn 的跨用例累积 + 首屏同步调用：挂载即触发 'rows'
+  //（immediate watch setup 阶段 + onMounted 兜底双触发），故每例在 mount 前清空，
+  // 确保计数只含用例自身的触发。
+  const stubMethods = ElTableStub.methods
+  const isolate = () => {
+    stubMethods.toggleRowSelection.mockClear()
+    stubMethods.clearSelection.mockClear()
+  }
+
+  beforeEach(isolate)
+
+  it('单键增选恰 1 次调用：ZC001→ZC001,ZC002 仅新键 ZC002 置位', async () => {
+    isolate()
+    const wrapper = mountChild({ props: { selectedKeys: ['ZC001'] } })
+    await flushTick(wrapper)
+    const toggle = stubMethods.toggleRowSelection
+    // 隔离首屏 'rows' 全量置位（immediate watch + onMounted 兜底）的调用：
+    // 本用例聚焦 'keys' 触发源的差集行为，首屏计数非断言目标
+    toggle.mockClear()
+
+    await wrapper.setProps({ selectedKeys: ['ZC001', 'ZC002'] })
+    await flushTick(wrapper)
+
+    // 'keys' 触发源：ZC001 值未变零调用，仅 ZC002 新增置 true（原全量语义为 2 次）
+    expect(toggle).toHaveBeenCalledTimes(1)
+    const call = toggle.mock.calls[0]
+    expect((call[0] as AssetDetail).asset_code).toBe('ZC002')
+    expect(call[1]).toBe(true)
+    expect(call[2]).toBe(true) // ignoreSelectable 恒 true
+  })
+
+  it('值不变（同内容新数组）零调用', async () => {
+    isolate()
+    const wrapper = mountChild({ props: { selectedKeys: ['ZC001'] } })
+    await flushTick(wrapper)
+    const toggle = stubMethods.toggleRowSelection
+    toggle.mockClear() // 隔离首屏 'rows' 全量置位的调用
+
+    // 新数组引用但内容相同 → deep watch 触发 'keys' → 对称差为空 → 零调用
+    await wrapper.setProps({ selectedKeys: ['ZC001'] })
+    await flushTick(wrapper)
+
+    expect(toggle).not.toHaveBeenCalled()
+  })
+
+  it('rows 翻页替换走全量置位：新页各行按 selectedKeys 显式对齐', async () => {
+    isolate()
+    const wrapper = mountChild({ props: { selectedKeys: ['ZC003'] } })
+    await flushTick(wrapper)
+    const toggle = stubMethods.toggleRowSelection
+    toggle.mockClear() // 隔离首屏全量置位的调用
+
+    await wrapper.setProps({ rows: ROWS2 })
+    await flushTick(wrapper)
+
+    // 'rows' 触发源：新页全量显式置位（1 行在期望中 → true，不依赖差集推断）
+    expect(toggle).toHaveBeenCalledTimes(1)
+    const call = toggle.mock.calls[0]
+    expect((call[0] as AssetDetail).asset_code).toBe('ZC003')
+    expect(call[1]).toBe(true)
   })
 })

@@ -109,6 +109,7 @@ import { useTableLayoutFallback } from '@/composables/useTableLayoutFallback'
 import type { TableColumn } from '@/types/list'
 import { PAGE_SIZE_OPTIONS } from '@/utils/pagination'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
+import { syncTableSelection } from '@/utils/tableSelection'
 
 interface Props {
   data: T[]
@@ -299,6 +300,13 @@ const handleCurrentChange = (page: number) => {
 const handleSelectionChange = (rows: T[]) => {
   // 受控同步期间屏蔽回抛，避免「外部改 selectedKeys → toggleRowSelection → 回抛 → 再改」的环
   if (isSyncingSelection) return
+  // [第6批 性能③] 非同步窗口：用户手动勾选 → 以实际选中行刷新信念集
+  //（跨页 reserve 选中一并反映，后续 'keys' 差集以此为基线）
+  lastAppliedKeys.clear()
+  rows.forEach((row) => {
+    const key = getRowKey(row)
+    if (key !== undefined) lastAppliedKeys.add(String(key))
+  })
   emit('selectionChange', rows)
 }
 
@@ -318,33 +326,51 @@ const handleRowDetail = (row: Record<string, unknown>, index: number) => {
 const isSelectionControlled = computed(() => props.selectedKeys !== undefined)
 let isSyncingSelection = false
 
-/** 按 props.selectedKeys 同步 el-table 勾选态（逐行显式置位，不依赖 diff 推断） */
-const applySelectedKeys = async () => {
+// [第6批 性能③] 差集同步（utils/tableSelection 单源，A-69 全页回写消除）：
+// syncSeq 防「data 与 selectedKeys 同 tick 双触发」的乱序写回（旧触发在 nextTick 后
+// 被新触发作废）；lastAppliedKeys 为跨页全局信念集（setup 作用域局部持有）。
+let syncSeq = 0
+const lastAppliedKeys = new Set<string>()
+
+/** 按触发源同步 el-table 勾选态（'rows'=全量置位；'keys'=对称差最小化） */
+const applySelectedKeys = async (trigger: 'keys' | 'rows') => {
   const table = tableRef.value
   if (!table || !isSelectionControlled.value) return
+  const s = ++syncSeq
   // el-table 需先完成 data 渲染，toggleRowSelection 才能命中行
   await nextTick()
-  const keys = new Set(props.selectedKeys ?? [])
+  // 过期触发（已被更新的同步取代）：跳过写回，信念集以最新触发为准
+  if (s !== syncSeq) return
   isSyncingSelection = true
   try {
-    props.data.forEach((row) => {
-      const key = getRowKey(row)
-      const shouldSelect = key !== undefined && keys.has(String(key))
-      table.toggleRowSelection(row, shouldSelect, true)
-    })
+    syncTableSelection(
+      table,
+      props.data,
+      props.selectedKeys ?? [],
+      getRowKey,
+      lastAppliedKeys,
+      trigger,
+    )
   } finally {
     isSyncingSelection = false
   }
 }
 
-watch(() => props.selectedKeys, applySelectedKeys, { deep: true })
-watch(() => props.data, applySelectedKeys)
+watch(
+  () => props.selectedKeys,
+  () => applySelectedKeys('keys'),
+  { deep: true },
+)
+watch(
+  () => props.data,
+  () => applySelectedKeys('rows'),
+)
 // 【为何不能用 immediate】`immediate: true` 会在 setup 阶段同步执行，此时 `tableRef` 仍为 null，
 // `applySelectedKeys` 首行即 return —— 首屏受控选中永远不生效（分组表格刷新后勾选态丢失）。
 // 故改由 useTableLayoutFallback 的 onMounted 兜底首屏同步与布局重算，watch 只负责后续变更。
 // onReady 保持 fire-and-forget：不等待选中同步完成再重排，与既有语义一致。
 useTableLayoutFallback(tableRef, () => {
-  void applySelectedKeys()
+  void applySelectedKeys('rows')
 })
 
 // ===== 暴露方法 =====

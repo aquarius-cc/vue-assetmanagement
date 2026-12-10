@@ -117,12 +117,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { TableInstance } from 'element-plus'
 import { useContainerWidth } from '@/composables/useContainerWidth'
 import type { TableColumn } from '@/types/list'
 import type { AssetDetail } from '@/types/asset'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
+import { syncTableSelection } from '@/utils/tableSelection'
 
 interface Props {
   /** 当前页子明细（覆盖式写入后的当前页，非累积） */
@@ -223,22 +224,33 @@ const onPageChange = (page: number): void => {
   emit('page-change', page)
 }
 
-// ===== 受控勾选（沿用 CommonList 同步模式） =====
+// ===== 受控勾选（[第6批 性能③] 差集同步，utils/tableSelection 单源，A-69） =====
 let isSyncingSelection = false
 
-/** 按 props.selectedKeys 同步 el-table 勾选态（逐行显式置位，不依赖 diff 推断） */
-const applySelectedKeys = async (): Promise<void> => {
+// syncSeq 防「rows 与 selectedKeys 同 tick 双触发」乱序写回；
+// lastAppliedKeys 为跨页全局信念集（setup 作用域局部持有）。
+let syncSeq = 0
+const lastAppliedKeys = new Set<string>()
+
+/** 按触发源同步 el-table 勾选态（'rows'=全量置位；'keys'=对称差最小化） */
+const applySelectedKeys = async (trigger: 'keys' | 'rows'): Promise<void> => {
   const table = tableRef.value
   if (!table) return
+  const s = ++syncSeq
   // el-table 需先完成 data 渲染，toggleRowSelection 才能命中行
   await nextTick()
-  const keys = new Set(props.selectedKeys ?? [])
+  // 过期触发（已被更新的同步取代）：跳过写回
+  if (s !== syncSeq) return
   isSyncingSelection = true
   try {
-    props.rows.forEach((row) => {
-      const key = getRowKey(row)
-      table.toggleRowSelection(row, key !== '' && keys.has(key), true)
-    })
+    syncTableSelection(
+      table,
+      props.rows,
+      props.selectedKeys ?? [],
+      getRowKey,
+      lastAppliedKeys,
+      trigger,
+    )
   } finally {
     isSyncingSelection = false
   }
@@ -247,11 +259,37 @@ const applySelectedKeys = async (): Promise<void> => {
 const handleSelectionChange = (rows: AssetDetail[]): void => {
   // 受控同步期间屏蔽回抛，避免「外部改 selectedKeys → toggleRowSelection → 回抛 → 再改」的环
   if (isSyncingSelection) return
+  // [第6批 性能③] 非同步窗口：用户手动勾选 → 以实际选中行刷新信念集
+  lastAppliedKeys.clear()
+  rows.forEach((row) => {
+    const key = getRowKey(row)
+    if (key !== '') lastAppliedKeys.add(key)
+  })
   emit('selection-change', rows)
 }
 
-// rows 翻页替换 / selectedKeys 外部变更 时重新对齐勾选态
-watch(() => [props.rows, props.selectedKeys], applySelectedKeys, { deep: true, immediate: true })
+// [第6批 性能③] 拆合并 watch（原 [rows, selectedKeys] 单 watch 无法区分触发源）：
+// rows 翻页替换 → 'rows' 全量置位；selectedKeys 外部变更 → 'keys' 对称差最小化。
+watch(
+  () => props.rows,
+  () => applySelectedKeys('rows'),
+  { deep: true, immediate: true },
+)
+watch(
+  () => props.selectedKeys,
+  () => applySelectedKeys('keys'),
+  { deep: true },
+)
+
+// 首屏兜底：immediate watch 在 setup 阶段执行时 tableRef 仍为 null（与 CommonList
+// :342-344 注释同因），onMounted 补一次同步。[第6批 性能③] 幂等守卫：信念集非空
+// 说明 immediate watch 已在 tableRef 就绪后完成同步（数据后到场景），跳过避免
+// 重复全量置位（首屏双触发浪费面，与差集优化同旨）；信念集为空才补置位。
+onMounted(() => {
+  // 幂等守卫：信念集非空 = immediate watch 已在 tableRef 就绪后完成同步（数据后到
+  // 场景），跳过避免重复全量置位；为空（首屏 tableRef 未就绪早退）才补置位。
+  if (lastAppliedKeys.size === 0) void applySelectedKeys('rows')
+})
 
 defineExpose({ refreshSelection: applySelectedKeys })
 </script>
