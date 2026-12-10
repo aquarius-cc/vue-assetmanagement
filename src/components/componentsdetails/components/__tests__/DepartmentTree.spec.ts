@@ -17,7 +17,7 @@
  * `element-plus` 仅 mock `ElMessage`（断言层级告警），不桩掉其余导出面。
  */
 import { mount } from '@vue/test-utils'
-import { computed } from 'vue'
+import { computed, nextTick } from 'vue'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 
 const { mockWarning } = vi.hoisted(() => ({ mockWarning: vi.fn() }))
@@ -91,7 +91,7 @@ const ElTreeStub = {
     currentNodeKey: { type: [String, null], default: null },
     defaultExpandedKeys: { type: Array, default: () => [] },
   },
-  emits: ['node-click', 'node-drop'],
+  emits: ['node-click', 'node-drop', 'node-expand', 'node-collapse'],
   setup(props: { data?: unknown[] }) {
     const store: { nodesMap: Record<string, { expanded: boolean }> } = {
       nodesMap: Object.fromEntries(NODE_CODES.map((code) => [code, { expanded: false }])),
@@ -117,6 +117,14 @@ const ElTreeStub = {
         class="tree-node-row"
         @click="$emit('node-click', row)"
       >
+        <span
+          class="expand-toggle"
+          @click.stop="$emit('node-expand', row); store.nodesMap[row.department_code].expanded = true"
+        >e</span>
+        <span
+          class="collapse-toggle"
+          @click.stop="$emit('node-collapse', row); store.nodesMap[row.department_code].expanded = false"
+        >c</span>
         <slot
           :node="{ expanded: !!store.nodesMap[row.department_code]?.expanded }"
           :data="row"
@@ -381,5 +389,147 @@ describe('DepartmentTree · 拖拽落点（handleNodeDrop）', () => {
         ],
       },
     ])
+  })
+})
+
+// ==================== 第6批 性能②：结构共享 + 展开态保持 ====================
+
+/** 深拷贝 TREE（结构相同但引用全新——模拟 departmentStore 整体替换） */
+const cloneTree = (): DepartmentTreeNode[] =>
+  JSON.parse(JSON.stringify(TREE)) as DepartmentTreeNode[]
+
+/** 取 el-tree 桩收到的 :data（处理后的树数据） */
+const treeDataProp = (wrapper: ReturnType<typeof mountTree>): DepartmentTreeNode[] =>
+  treeStub(wrapper).props('data') as DepartmentTreeNode[]
+
+/** 数据刷新后等待 watch（flush:'post' + 内部 nextTick）完成重放 */
+const settle = async () => {
+  await nextTick()
+  await nextTick()
+  await nextTick()
+}
+
+describe('DepartmentTree · 结构共享（identity 复用与根引用稳定）', () => {
+  it('① identity 复用：同值整体替换 → 根引用不变（el-tree 不触发 setData）', async () => {
+    const wrapper = mountTree()
+    const before = treeDataProp(wrapper)
+
+    // 同值新引用整体替换（store 每次返回新对象，已核实）
+    await wrapper.setProps({ data: cloneTree() })
+    await settle()
+
+    expect(treeDataProp(wrapper)).toBe(before) // 根引用稳定
+  })
+
+  it('③ 非签名字段生效：parent_department_code 变化 → 该子树重建，无关根节点复用', async () => {
+    const wrapper = mountTree()
+    const before = treeDataProp(wrapper)
+
+    // D11 的 parent_department_code 变化（除 children 外透传字段 → 签名不等）
+    const changed = cloneTree()
+    ;(changed[0].children![0] as Record<string, unknown>).parent_department_code = 'D-NEW'
+    await wrapper.setProps({ data: changed })
+    await settle()
+
+    const after = treeDataProp(wrapper)
+    expect(after).not.toBe(before) // 值变 → 新根
+    expect(after[0]).not.toBe(before[0]) // D1 子级变化 → D1 重建
+    expect(after[0].children![0]).not.toBe(before[0].children![0]) // D11 重建
+    expect(after[1]).toBe(before[1]) // D2 无变化 → 引用复用
+  })
+
+  it('④ 根引用仅值变才换：同值替换返回旧根，变化替换仅换受影响子树', async () => {
+    const wrapper = mountTree()
+    const first = treeDataProp(wrapper)
+
+    // 同值替换 → 旧根
+    await wrapper.setProps({ data: cloneTree() })
+    await settle()
+    expect(treeDataProp(wrapper)).toBe(first)
+
+    // 值变替换（D2 改名）→ 新根，未变化子树仍复用
+    const changed = cloneTree()
+    changed[1].department_name = '市场部-改名'
+    await wrapper.setProps({ data: changed })
+    await settle()
+    const second = treeDataProp(wrapper)
+    expect(second).not.toBe(first)
+    expect(second[1].department_name).toBe('市场部-改名')
+    expect(second[0]).toBe(first[0])
+  })
+
+  it('人数标签仍按子树递归求和（sumSubtreeEmployees 单源后语义不变）', async () => {
+    const wrapper = mountTree()
+    await wrapper.setProps({ data: cloneTree() })
+    await settle()
+    const tags = wrapper.findAll('.el-tag').map((t) => t.text())
+    expect(tags).toEqual(['8人', '3人', '1人', '3人'])
+  })
+})
+
+describe('DepartmentTree · 展开态保持（initialized 哨兵 + nodesMap 重放）', () => {
+  it('② 展开保持：手动展开节点后数据刷新 → 信念集重放恢复展开态', async () => {
+    const wrapper = mountTree()
+    const stub = treeStub(wrapper)
+
+    // 手动展开 D11（node-expand 登记信念集 + 桩置位）
+    await wrapper.findAll('.expand-toggle')[1].trigger('click')
+    expect(stub.vm.store.nodesMap['D11'].expanded).toBe(true)
+
+    // 数据刷新（值变）后重放
+    const changed = cloneTree()
+    changed[1].department_name = '市场部-改名'
+    await wrapper.setProps({ data: changed })
+    await settle()
+
+    expect(stub.vm.store.nodesMap['D11'].expanded).toBe(true) // 信念集重放恢复
+    expect(stub.vm.store.nodesMap['D1'].expanded).toBe(true) // 顶层初始化仍展开
+  })
+
+  it('⑤ 判别用例：全折叠 → 数据刷新仍折叠（initialized 哨兵防再初始化）', async () => {
+    const wrapper = mountTree()
+    const stub = treeStub(wrapper)
+
+    // 全折叠（collapseAll 清空信念集 + 桩置位）
+    await wrapper.findAll('.el-btn')[1].trigger('click')
+    expect(Object.values(stub.vm.store.nodesMap).every((n) => !n.expanded)).toBe(true)
+
+    // 数据刷新：误用 expandedKeys.size===0 判空会再初始化顶层展开 → 必红
+    await wrapper.setProps({ data: cloneTree() })
+    await settle()
+
+    expect(Object.values(stub.vm.store.nodesMap).every((n) => !n.expanded)).toBe(true)
+  })
+
+  it('⑥ 初始化锚：首屏空 → 非空后顶层展开且冻结快照写入', async () => {
+    const wrapper = mount(DepartmentTree, {
+      props: { data: [] as DepartmentTreeNode[] },
+      global: globalMount,
+    })
+    const stub = treeStub(wrapper)
+    expect(stub.props('defaultExpandedKeys')).toEqual([]) // 空数据不初始化
+
+    await wrapper.setProps({ data: cloneTree() })
+    await settle()
+
+    expect(stub.props('defaultExpandedKeys')).toEqual(['D1', 'D2']) // 冻结快照
+    expect(stub.vm.store.nodesMap['D1'].expanded).toBe(true) // 顶层展开
+    expect(stub.vm.store.nodesMap['D2'].expanded).toBe(true)
+  })
+
+  it('node-collapse 注销信念集：折叠单节点后刷新不再重放该节点', async () => {
+    const wrapper = mountTree()
+    const stub = treeStub(wrapper)
+
+    // 折叠 D1（顶层初始化展开中）
+    await wrapper.findAll('.collapse-toggle')[0].trigger('click')
+    expect(stub.vm.store.nodesMap['D1'].expanded).toBe(false)
+
+    // 刷新：D1 不在信念集 → 重放后仍折叠；D2 仍展开
+    await wrapper.setProps({ data: cloneTree() })
+    await settle()
+
+    expect(stub.vm.store.nodesMap['D1'].expanded).toBe(false)
+    expect(stub.vm.store.nodesMap['D2'].expanded).toBe(true)
   })
 })

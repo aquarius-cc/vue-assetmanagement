@@ -34,9 +34,11 @@
       node-key="department_code"
       highlight-current
       :current-node-key="currentKey"
-      :default-expanded-keys="expandedKeys"
+      :default-expanded-keys="initialExpandedKeys"
       @node-click="handleNodeClick"
       @node-drop="handleNodeDrop"
+      @node-expand="handleNodeExpand"
+      @node-collapse="handleNodeCollapse"
       class="tree-content"
     >
       <template #default="{ node, data }">
@@ -77,12 +79,17 @@
  *   - move: 拖拽完成时触发
  *   - refresh: 需要刷新时触发
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
 import { ArrowDown, ArrowUp, Folder, FolderOpened, Document } from '@element-plus/icons-vue'
 import type { DepartmentSortItem, DepartmentTreeNode } from '@/types/department'
 import type { DropType, ElTreeNode, ElTreeStore } from '@/types/form-helpers'
-import { findDepartmentNode, getSubtreeHeight, isDepartmentInSubtree } from '@/utils/departmentTree'
+import {
+  findDepartmentNode,
+  getSubtreeHeight,
+  isDepartmentInSubtree,
+  sumSubtreeEmployees,
+} from '@/utils/departmentTree'
 
 /** 部门最大层级（level 0 起，共 6 层；与后端 models.MAX_DEPARTMENT_LEVEL 对齐） */
 const MAX_DEPARTMENT_LEVEL = 5
@@ -118,6 +125,10 @@ const emit = defineEmits<{
   ): void
   /** 需要刷新时触发 */
   (e: 'refresh'): void
+  /** 节点展开（第6批 性能②：展开态登记，数据刷新后重放） */
+  (e: 'node-expand', data: DepartmentTreeNode): void
+  /** 节点折叠（第6批 性能②：展开态注销） */
+  (e: 'node-collapse', data: DepartmentTreeNode): void
 }>()
 
 // ==================== 状态定义 ====================
@@ -125,8 +136,15 @@ const emit = defineEmits<{
 /** 树组件引用 */
 const treeRef = ref()
 
-/** 默认展开的节点 keys */
-const expandedKeys = ref<string[]>([])
+/** 默认展开的节点 keys（首屏冻结快照，模板绑定；初始化后不再变化） */
+const initialExpandedKeys = ref<string[]>([])
+
+/**
+ * 展开态信念集（第6批 性能②）：用户手动展开/折叠与数据刷新重放的唯一真源。
+ * 数据刷新（结构共享后仅值变才换根引用）经 watch → nodesMap 全量置位重放，
+ * 避免 el-tree setData 重建 nodesMap 导致的展开态丢失。
+ */
+const expandedKeys = ref<Set<string>>(new Set())
 
 /** 树形配置 */
 const treeProps = {
@@ -134,46 +152,92 @@ const treeProps = {
   children: 'children',
 }
 
-// ==================== 计算属性 ====================
+// ==================== 计算属性（结构共享，第6批 性能②） ====================
 
 /**
- * 递归计算部门及其所有子部门的人员总数
- * @param node 部门节点
- * @returns 人员总数（包含子部门）
+ * 除 children 外全字段浅比较（第6批 性能② 结构共享签名）。
+ * 含 parent_department_code/level/sort_order/employee_count 等透传字段——
+ * 任一变化即视为值变，不得复用旧处理节点。
  */
-const calculateTotalEmployeeCount = (node: DepartmentTreeNode): number => {
-  let count = node.employee_count || 0
-  if (node.children?.length) {
-    count += node.children.reduce((sum, child) => sum + calculateTotalEmployeeCount(child), 0)
+const shallowEqualExceptChildren = (a: DepartmentTreeNode, b: DepartmentTreeNode): boolean => {
+  const keys = Object.keys({ ...a, ...b }) as Array<keyof DepartmentTreeNode>
+  for (const key of keys) {
+    if (key === 'children') continue
+    if (a[key] !== b[key]) return false
   }
-  return count
+  return true
 }
 
 /**
- * 预处理树数据
- * - 添加 label/value 用于 el-tree
- * - 计算递归人员数量（包含所有子部门）
+ * 结构共享预处理（第6批 性能②）：
+ * 仅当 prev 处理节点存在 && code 相同 && 除 children 外全字段相等 &&
+ * 子数组引用未变时复用 prev（el-tree 不触发 setData）；否则新建。
+ * 求和走 utils/departmentTree::sumSubtreeEmployees 单源（A-66）。
+ * @param source 源树节点数组
+ * @param prevProcessed 上一轮处理结果（首屏为 null）
+ * @param prevSource 上一轮源数据（首屏为 null）
  */
-const processTreeData = (nodes: DepartmentTreeNode[]): DepartmentTreeNode[] => {
-  return nodes.map((node) => {
-    const processedNode: DepartmentTreeNode = {
+const processNodes = (
+  source: DepartmentTreeNode[],
+  prevProcessed: DepartmentTreeNode[] | null,
+  prevSource: DepartmentTreeNode[] | null,
+): DepartmentTreeNode[] => {
+  const next = source.map((node, index) => {
+    const prev = prevProcessed?.[index] ?? null
+    const prevSrc = prevSource?.[index] ?? null
+
+    // 子树先行递归：子数组引用不变是复用的必要条件
+    const nextChildren = node.children?.length
+      ? processNodes(node.children, prev?.children ?? null, prevSrc?.children ?? null)
+      : node.children
+
+    const reusable =
+      prev !== null &&
+      prevSrc !== null &&
+      prev.department_code === node.department_code &&
+      shallowEqualExceptChildren(node, prevSrc) &&
+      nextChildren === prev.children
+
+    if (reusable) return prev
+
+    return {
       ...node,
       label: node.department_name,
       value: node.department_code,
-      // 递归计算人员总数（包含子部门）
-      employee_count: calculateTotalEmployeeCount(node),
+      // 递归人员总数（含所有子部门）——utils 单源
+      employee_count: sumSubtreeEmployees(node),
+      children: nextChildren,
     }
-    // 递归处理子节点
-    if (node.children?.length) {
-      processedNode.children = processTreeData(node.children)
-    }
-    return processedNode
   })
+
+  // 数组级结构共享（第6批 性能② 关键）：map 恒产新数组，若逐节点全复用则返回
+  // 旧数组引用——否则 children 引用恒不等，逐层 reusable 判定连锁失效（实测根因）。
+  // 返回旧引用后 el-tree 的 setData（引用比较）不触发，nodesMap 不重建。
+  if (
+    prevProcessed &&
+    prevProcessed.length === next.length &&
+    next.every((node, index) => node === prevProcessed[index])
+  ) {
+    return prevProcessed
+  }
+  return next
 }
 
-/** 树数据（预处理后的数据，包含递归计算的人员数量） */
+/** 上一轮处理结果与源数据缓存（结构共享的复用基线） */
+let cachedProcessed: DepartmentTreeNode[] | null = null
+let cachedSource: DepartmentTreeNode[] | null = null
+
+/**
+ * 树数据（结构共享预处理后）。
+ * props.data 整体替换（departmentStore.getDepartmentTree 每次返回新对象，已核实）
+ * 时逐节点比对：值未变 → processNodes 内部返回旧根引用（数组级复用保证），
+ * el-tree 不触发 setData；任一值变 → 新数组（仅受影响子树重建）。
+ */
 const treeData = computed(() => {
-  return processTreeData(props.data)
+  const next = processNodes(props.data, cachedProcessed, cachedSource)
+  cachedProcessed = next
+  cachedSource = props.data
+  return next
 })
 
 // ==================== 方法定义 ====================
@@ -343,6 +407,8 @@ const expandAll = () => {
   if (!tree?.store) return
 
   const store = tree.store as ElTreeStore
+  // 信念集同步（第6批 性能②）：全部节点码入 Set，数据刷新重放时保持全展开
+  Object.keys(store.nodesMap).forEach((code) => expandedKeys.value.add(code))
   // 遍历 store 中的所有节点，设置展开状态
   Object.values(store.nodesMap).forEach((node: ElTreeNode) => {
     node.expanded = true
@@ -358,10 +424,28 @@ const collapseAll = () => {
   if (!tree?.store) return
 
   const store = tree.store as ElTreeStore
+  // 信念集同步（第6批 性能②）：清空 Set，数据刷新重放时保持全折叠
+  expandedKeys.value.clear()
   // 遍历 store 中的所有节点，设置折叠状态
   Object.values(store.nodesMap).forEach((node: ElTreeNode) => {
     node.expanded = false
   })
+}
+
+/**
+ * 节点展开登记（第6批 性能②）：EP @node-expand 载荷 (data, node, instance)
+ * （tree.mjs:66 实证）。add 幂等，重复登记无副作用。
+ */
+const handleNodeExpand = (data: DepartmentTreeNode) => {
+  expandedKeys.value.add(data.department_code)
+}
+
+/**
+ * 节点折叠注销（第6批 性能②）：EP @node-collapse 载荷同上（tree.mjs:65 实证）。
+ * delete 幂等。
+ */
+const handleNodeCollapse = (data: DepartmentTreeNode) => {
+  expandedKeys.value.delete(data.department_code)
 }
 
 /**
@@ -381,15 +465,37 @@ defineExpose({
 
 // ==================== 监听 ====================
 
-// 当数据变化时，默认展开第一层
+/** initialized 哨兵（第6批 性能②）：初始化唯一一次——判别用例「全折叠→刷新仍折叠」
+ * 锚在哨兵上（误用 expandedKeys.size===0 判空必红：全折叠后 size 亦为 0） */
+let initialized = false
+
+/**
+ * 数据变化（第6批 性能②）：
+ * 1. 首屏初始化（唯一初始化点）：顶层节点码写入信念集并冻结模板快照；
+ * 2. 每次数据变化经 nextTick（el-tree 完成 setData 重建 nodesMap 后）按信念集
+ *    全量置位重放 node.expanded——结构共享复用路径下 nodesMap 不重建，重放幂等；
+ *    setData 重建路径下重放恢复展开态（原实现展开态丢失的修复点）。
+ * 安全性质：watch 只依赖 props.data；模板只绑冻结快照 initialExpandedKeys；
+ * add/delete 幂等 → 无回环。
+ */
 watch(
   () => props.data,
-  (newData) => {
-    if (newData.length > 0 && expandedKeys.value.length === 0) {
-      expandedKeys.value = newData.map((node) => node.department_code)
+  async (newData) => {
+    if (!initialized && newData.length > 0) {
+      const topCodes = newData.map((node) => node.department_code)
+      expandedKeys.value = new Set(topCodes)
+      initialExpandedKeys.value = [...topCodes]
+      initialized = true
     }
+    await nextTick()
+    const tree = treeRef.value
+    if (!tree?.store) return
+    const store = tree.store as ElTreeStore
+    Object.entries(store.nodesMap).forEach(([code, node]) => {
+      node.expanded = expandedKeys.value.has(code)
+    })
   },
-  { immediate: true },
+  { immediate: true, flush: 'post' },
 )
 </script>
 

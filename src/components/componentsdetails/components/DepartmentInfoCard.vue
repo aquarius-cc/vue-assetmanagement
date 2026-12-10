@@ -92,6 +92,7 @@
 import { computed } from 'vue'
 import { OfficeBuilding, Edit, Plus, Delete } from '@element-plus/icons-vue'
 import type { Department, DepartmentTreeNode } from '@/types/department'
+import { sumSubtreeEmployees } from '@/utils/departmentTree'
 
 // ==================== Props & Emits ====================
 
@@ -139,7 +140,8 @@ const levelTagType = computed(() => {
 })
 
 /**
- * 递归计算部门及其所有子部门的人员总数
+ * 查找目标部门并计算其子树人员总数（第6批 A-66：求和收口 utils 单源）。
+ * 外壳语义保持：树中未找到目标编码时返回 0。
  * @param nodes 部门树节点
  * @param targetCode 目标部门编码
  * @returns 人员总数（包含子部门）
@@ -147,12 +149,8 @@ const levelTagType = computed(() => {
 const calculateTotalEmployeeCount = (nodes: DepartmentTreeNode[], targetCode: string): number => {
   for (const node of nodes) {
     if (node.department_code === targetCode) {
-      // 找到目标部门，递归计算所有子部门人员
-      let count = node.employee_count || 0
-      if (node.children?.length) {
-        count += node.children.reduce((sum, child) => sum + calculateSubtreeCount(child), 0)
-      }
-      return count
+      // 找到目标部门：sumSubtreeEmployees 递归含全部后代（原 calculateSubtreeCount 单源）
+      return sumSubtreeEmployees(node)
     }
     // 在当前节点的子节点中查找
     if (node.children?.length) {
@@ -161,19 +159,6 @@ const calculateTotalEmployeeCount = (nodes: DepartmentTreeNode[], targetCode: st
     }
   }
   return 0
-}
-
-/**
- * 计算子树的人员总数
- * @param node 部门节点
- * @returns 人员总数
- */
-const calculateSubtreeCount = (node: DepartmentTreeNode): number => {
-  let count = node.employee_count || 0
-  if (node.children?.length) {
-    count += node.children.reduce((sum, child) => sum + calculateSubtreeCount(child), 0)
-  }
-  return count
 }
 
 /** 部门人员总数（递归计算所有子部门） */
