@@ -89,6 +89,8 @@ interface UserExtendedStore extends EntityStore<EmployeeExtended, PaginationQuer
   getFuzzySearch: (params: {
     keyword: string
     department_code?: string
+    /** [P4/D-1] 员工状态筛选（后端 /users/employees/search/ 经 _filtered_employee_queryset 已支持） */
+    employee_status?: string
     page?: number
     page_size?: number
   }) => Promise<EmployeeListResponse>
@@ -250,6 +252,7 @@ export const useUserStore = (): UserExtendedStore => {
     extendedStore.getFuzzySearch = async (params: {
       keyword: string
       department_code?: string
+      employee_status?: string
       page?: number
       page_size?: number
     }) => {

@@ -441,7 +441,10 @@ const submitForm = () => {
     submittingLocal.value = true
     try {
       if (isEditMode.value) {
-        await unregisteredAssetStore.update(submitData.value)
+        await unregisteredAssetStore.update({
+          ...submitData.value,
+          unregistered_code: route.query.code as string,
+        })
         ElMessage.success('未登记资产修改成功！')
       } else {
         await unregisteredAssetStore.create(submitData.value)

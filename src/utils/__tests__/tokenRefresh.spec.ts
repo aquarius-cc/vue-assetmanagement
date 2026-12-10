@@ -232,6 +232,28 @@ describe('refreshAccessToken - bearer channel', () => {
     expect(axiosPost).toHaveBeenCalledTimes(2)
   })
 
+  // [P1/A-3] 轮换竞态窗口：服务端已完成 refresh 轮换但响应丢失（客户端超时），
+  // 旧 refresh 已作废。重试**必须重读存储**拿最新 refresh，而非复用循环外快照——
+  // 否则重试携带作废 token 必然 401（本用例锁死「重读」这一行为）
+  it('should re-read refresh token from storage on each retry (rotation race)', async () => {
+    // 第1次尝试读旧 refresh，重试读新 refresh（模拟轮换后存储已更新）；
+    // 其后 broadcastNewToken 的 decodeToken 回落默认值，不影响本断言
+    tokenObfuscator.decodeToken
+      .mockReturnValueOnce('old-refresh')
+      .mockReturnValueOnce('new-refresh')
+    axiosPost
+      .mockRejectedValueOnce(makeTransientError())
+      .mockResolvedValueOnce(okResponse('rotated'))
+
+    const access = await refreshAccessToken('bearer')
+
+    expect(access).toBe('rotated')
+    expect(axiosPost).toHaveBeenCalledTimes(2)
+    // 第1次携带旧 refresh，重试探查新 refresh（body 为 axios.post 第二参）
+    expect(axiosPost.mock.calls[0][1]).toEqual({ refresh: 'old-refresh' })
+    expect(axiosPost.mock.calls[1][1]).toEqual({ refresh: 'new-refresh' })
+  })
+
   it('should NOT retry non-transient HTTP 401', async () => {
     axiosPost.mockRejectedValue(makeHttpError(401))
 

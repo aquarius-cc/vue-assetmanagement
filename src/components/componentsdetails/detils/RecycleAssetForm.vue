@@ -285,10 +285,11 @@ const submitButtonText = computed(() => {
   return count > 1 ? `提交（${count}条批量）` : '提交'
 })
 
-/** 回收人姓名补查（loadEditData 拆分之一） */
+/** 回收人姓名补查（loadEditData 拆分之一）
+ *  [批次2/M2] setName 双参：编辑态用已知工号直接回显姓名、不触发反查（v2.5 删 watch 链路） */
 const lookupRecyclePersonName = async (jobcode: string) => {
   const name = await personLinkage.getNameByCode(jobcode)
-  personLinkage.setName(name ?? '')
+  personLinkage.setName(name ?? '', jobcode)
 }
 
 /** 关联出库记录加载（loadEditData 拆分之二，失败不阻塞） */
@@ -383,7 +384,7 @@ const resetForm = () => {
     })
     selectedRecords.value = []
     selectedOutAsset.value = null
-    personLinkage.setName('')
+    personLinkage.setName('', '')
     ElMessage.info('表单已重置')
   }
 }

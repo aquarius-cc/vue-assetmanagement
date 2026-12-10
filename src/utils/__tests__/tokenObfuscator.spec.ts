@@ -140,6 +140,51 @@ describe('tokenObfuscator', () => {
       // Should return null because decrypted value is too short and doesn't contain '.'
       expect(result).toBeNull()
     })
+
+    // [P5/F-2] JSON 存储键按结构校验：短 JSON 不再被长度阈值误杀
+    describe('decodeToken - JSON storage keys (F-2)', () => {
+      // 直接构造 XOR+Base64 混淆值（绕过 encodeToken 的 setItem mock 记录干扰）
+      const cryptoKey = 'test-secret-key-1234567890'
+      const obfuscate = (text: string): string => {
+        let result = ''
+        for (let i = 0; i < text.length; i++) {
+          result += String.fromCharCode(
+            text.charCodeAt(i) ^ cryptoKey.charCodeAt(i % cryptoKey.length),
+          )
+        }
+        return btoa(encodeURIComponent(result))
+      }
+
+      it.each([
+        ['空对象（旧阈值长度 2 必误杀）', '{}'],
+        ['最小权限集', '{"permissions":[],"data_scope":null}'],
+        ['最小 authInfo', '{"auth_id":1}'],
+      ])('authInfo/myPermissions 短 JSON 应原样返回：%s', (_desc, json) => {
+        localStorageMock.getItem.mockReturnValueOnce(obfuscate(json))
+        expect(decodeToken('authInfo')).toBe(json)
+      })
+
+      it('JSON 键解密为非法 JSON → null（损坏检测保留）', () => {
+        localStorageMock.getItem.mockReturnValueOnce(obfuscate('not-json{{{'))
+        expect(decodeToken('myPermissions')).toBeNull()
+      })
+
+      it('JSON 键解密为 JSON 标量（非对象）→ null', () => {
+        localStorageMock.getItem.mockReturnValueOnce(obfuscate('12345'))
+        expect(decodeToken('authInfo')).toBeNull()
+      })
+
+      it('非 JSON 键仍走原阈值：长字符串（>20 无点）有效', () => {
+        const long = 'a'.repeat(25)
+        localStorageMock.getItem.mockReturnValueOnce(obfuscate(long))
+        expect(decodeToken('test_token')).toBe(long)
+      })
+
+      it('非 JSON 键仍走原阈值：短字符串无点 → null（不全局下调阈值）', () => {
+        localStorageMock.getItem.mockReturnValueOnce(obfuscate('abc'))
+        expect(decodeToken('test_token')).toBeNull()
+      })
+    })
   })
 
   describe('removeToken', () => {

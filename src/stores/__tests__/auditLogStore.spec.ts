@@ -163,6 +163,29 @@ describe('useAuditLogStore', () => {
     })
   })
 
+  // [P4/D-5] 分页循环取满：修复旧实现「只取第一页 100 条」死接口（按 count 循环 + 上限保护）
+  it('fetchAllData 跨页循环直到取满 count（两页 mock，150 条）', async () => {
+    const page1 = Array.from({ length: 100 }, (_, i) => ({ id: i + 1 }))
+    const page2 = Array.from({ length: 50 }, (_, i) => ({ id: 101 + i }))
+    mockGetAuditLogs
+      .mockResolvedValueOnce({ results: page1, count: 150 } as never)
+      .mockResolvedValueOnce({ results: page2, count: 150 } as never)
+
+    const store = useAuditLogStore()
+    const result = await store.fetchAllData()
+
+    expect(result).toHaveLength(150)
+    expect(mockGetAuditLogs).toHaveBeenCalledTimes(2)
+    expect(mockGetAuditLogs).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ page: 1, page_size: 100 }),
+    )
+    expect(mockGetAuditLogs).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ page: 2, page_size: 100 }),
+    )
+  })
+
   it('fetchAllData 携带筛选条件与 overrides', async () => {
     mockGetAuditLogs.mockResolvedValue({ results: [], count: 0 } as never)
 

@@ -118,9 +118,14 @@ export function useAssetListConfig(options: AssetListConfigOptions = {}) {
     store: {
       getList: async (params) => {
         const response = await assetStore.getList(params)
+        // [P4/D-3] 过期响应（createEntityStore [I-8]/M-16 返回 undefined）→ skipWrite 透传：
+        // 旧实现 results 取 [] 而 count 仍取共享 assetStore.pagination.total → 空列表配非零总数。
+        // 现与 ContactsView 同构：过期时 skipWrite:true + 空 results/count，消费方（loadList）
+        // 跳过 total 写回，tableData 由 store.list computed 保留现有数据。
+        if (response === undefined) return { skipWrite: true, results: [], count: 0 }
         return {
           count: assetStore.pagination.total,
-          results: response ?? [],
+          results: response,
           next: null,
           previous: null,
         }

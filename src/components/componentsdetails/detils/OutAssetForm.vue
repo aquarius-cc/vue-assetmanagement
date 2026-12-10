@@ -228,7 +228,7 @@
 <script lang="ts" setup>
 defineOptions({ name: 'OutAssetForm' })
 
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
@@ -274,7 +274,10 @@ const formRef = ref()
 const isLoading = ref(false)
 
 // 编辑模式判断
-const isEditMode = ref(!!route.query.code)
+// [P4/C-5] computed 替代 ref(!!route.query.code)：宿主 OutAssetDetails 的无 key <router-view>
+// 在同路由 query 变化（?code=A → 无 code）时复用实例，setup 单次求值致模式与数据陈旧。
+// 参照同仓 AssetForm.vue:118 的 computed 写法；数据加载侧由 watch(route.query.code) 承接（见下）。
+const isEditMode = computed(() => !!route.query.code)
 
 // ========== 表单数据（扩展类型，包含关联名称字段）==========
 // [HR-02] 恢复 outasset_applicant_jobcode / outasset_manager_jobcode / outasset_using_location
@@ -494,32 +497,60 @@ const goBack = () => {
 }
 
 // ========== 生命周期 ==========
-onMounted(async () => {
-  if (isEditMode.value) {
-    const code = route.query.code as string
-    if (!code) {
-      ElMessage.error('编辑请求缺少记录编码')
-      router.back()
+// [P4/C-5] onMounted 单次加载改 watch(route.query.code) immediate：宿主无 key <router-view>
+// 在同路由 query 变化（?code=A → 无 code / A → B）时复用实例，原 onMounted 不重跑 →
+// 模式（isEditMode 已改 computed）与数据陈旧。code 变化即重载编辑数据；切回新增模式
+// 时重置表单 + 清校验残留（防 A 的数据滞留）。预填 asset 仅首帧消费一次（immediate）。
+watch(
+  () => route.query.code,
+  async (code, prevCode) => {
+    if (code) {
+      await loadEditData(code as string)
       return
     }
-    await loadEditData(code)
-    return
-  }
-
-  // 新增模式预填：详情页出库入口传 asset（资产 recordcode），勿用 code（编辑模式占用）
-  const presetAsset = route.query.asset as string
-  if (presetAsset) {
-    try {
-      const asset = await assetStore.getById(presetAsset)
-      if (asset) {
-        handleAssetSelect(asset)
-      } else {
-        ElMessage.warning(`未找到资产记录 ${presetAsset}，请手动选择`)
-      }
-    } catch (error) {
-      logError('components/componentsdetails/detils/OutAssetForm', '预填资产加载失败:', error)
-      ElMessage.warning('预填资产加载失败，请手动选择')
+    // 无 code（新增模式）：若从编辑态切换而来，重置表单避免残留
+    if (prevCode !== undefined) {
+      formRef.value?.clearValidate()
+      Object.assign(outAssetCreateExtendedForm, {
+        outasset_code: '',
+        asset_recordcode: '',
+        outasset_number: 1,
+        outasset_applicant_jobcode: '',
+        outasset_manager_jobcode: '',
+        outasset_date: '',
+        return_date: '',
+        outasset_type: '',
+        outasset_using_location: '',
+        outasset_description: '',
+        outasset_name: '',
+        outasset_applicant_name: '',
+        outasset_manager_name: '',
+      })
+      selectedAsset.value = null
+      selectedApplicant.value = null
+      selectedManager.value = null
+      originalFormData.value = null
     }
+  },
+  { immediate: true },
+)
+
+// 新增模式预填：详情页出库入口传 asset（资产 recordcode），勿用 code（编辑模式占用）。
+// 仅首帧消费一次（与编辑加载互斥：有 code 走编辑，无 code 才预填），故保留 onMounted。
+onMounted(async () => {
+  if (isEditMode.value) return
+  const presetAsset = route.query.asset as string
+  if (!presetAsset) return
+  try {
+    const asset = await assetStore.getById(presetAsset)
+    if (asset) {
+      handleAssetSelect(asset)
+    } else {
+      ElMessage.warning(`未找到资产记录 ${presetAsset}，请手动选择`)
+    }
+  } catch (error) {
+    logError('components/componentsdetails/detils/OutAssetForm', '预填资产加载失败:', error)
+    ElMessage.warning('预填资产加载失败，请手动选择')
   }
 })
 </script>

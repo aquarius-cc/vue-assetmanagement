@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { MemoryCache } from '@/api/cache'
+import { MemoryCache, namespaceOf } from '@/api/cache'
 
 const { mockRequest, mockUnwrapResponse, mockClearCacheByPattern } = vi.hoisted(() => ({
   mockRequest: {
@@ -112,43 +112,109 @@ describe('MemoryCache', () => {
     expect(cache.get('key1')).toBeUndefined()
   })
 
-  // ---------- [M-13] 失效代际与竞态安全写入 ----------
+  // ---------- [M-13] 失效代际与竞态安全写入（[P1/A-4] 全局/命名空间双代际语义） ----------
 
-  it('[M-13] 代际自增边界：clear/clearByPattern 各 +1；clearExpired 与过期 get 不 +1', () => {
+  // [P1/A-4] 改写：getEpoch() 只反映 clear()（登出全废）；clearByPattern 自增的是
+  // pattern 所属 namespace 的代际（getGeneration），不再触碰全局 epoch
+  it('[M-13/A-4] 代际自增边界：clear 增全局代际；clearByPattern 只增所属 namespace 代际；clearExpired 与过期 get 不增', () => {
     cache.set('a', 1)
     expect(cache.getEpoch()).toBe(0)
     cache.clearByPattern('a')
-    expect(cache.getEpoch()).toBe(1)
+    expect(cache.getEpoch()).toBe(0) // 全局代际不变（局部失效）
+    expect(cache.getGeneration('a')).toBe(1) // namespaceOf('a')='a' 代际 +1
     cache.set('b', 2)
     cache.clear()
-    expect(cache.getEpoch()).toBe(2)
+    expect(cache.getEpoch()).toBe(1) // clear 全废：全局代际 +1
+    expect(cache.getGeneration('a')).toBe(2) // 全局+namespace 叠加（登出全废语义保持）
     cache.set('c', 3, 1000)
     vi.advanceTimersByTime(1001)
     cache.clearExpired()
     expect(cache.get('c')).toBeUndefined()
-    expect(cache.getEpoch()).toBe(2) // 过期删除非正确性失效，代际不变
+    expect(cache.getEpoch()).toBe(1) // 过期删除非正确性失效，代际不变
+    expect(cache.getGeneration('c')).toBe(1)
   })
 
-  it('[M-13] setIfFresh 代际不符 → 拒绝写入，条目不得回填', () => {
-    const e0 = cache.getEpoch()
-    cache.clearByPattern('k') // 代际 +1（模拟在途期间的写后失效）
-    expect(cache.setIfFresh('k', 'stale', e0, Date.now())).toBe(false)
+  it('[M-13/A-4] setIfFresh 代际不符 → 拒绝写入，条目不得回填', () => {
+    const g0 = cache.getGeneration('k')
+    cache.clearByPattern('k') // namespace 'k' 代际 +1（模拟在途期间的写后失效）
+    expect(cache.setIfFresh('k', 'stale', g0, Date.now(), 'k')).toBe(false)
     expect(cache.get('k')).toBeUndefined()
   })
 
-  it('[M-13] setIfFresh 存在更新鲜条目 → 拒绝写入，保留先至值', () => {
+  it('[M-13/A-4] setIfFresh 存在更新鲜条目 → 拒绝写入，保留先至值', () => {
     cache.set('k', 'fresh') // 先至条目（timestamp = now）
-    const e = cache.getEpoch()
-    expect(cache.setIfFresh('k', 'stale', e, Date.now() - 1000)).toBe(false)
+    const g = cache.getGeneration('k')
+    expect(cache.setIfFresh('k', 'stale', g, Date.now() - 1000, 'k')).toBe(false)
     expect(cache.get('k')).toBe('fresh')
   })
 
-  it('[M-13] setIfFresh 条目已过期 → 允许写入新值', () => {
+  it('[M-13/A-4] setIfFresh 条目已过期 → 允许写入新值', () => {
     cache.set('k', 'old', 1000)
     vi.advanceTimersByTime(1001)
-    const e = cache.getEpoch()
-    expect(cache.setIfFresh('k', 'new', e, Date.now())).toBe(true)
+    const g = cache.getGeneration('k')
+    expect(cache.setIfFresh('k', 'new', g, Date.now(), 'k')).toBe(true)
     expect(cache.get('k')).toBe('new')
+  })
+
+  // ---------- [P1/A-4] 命名空间代际隔离（三条验收用例） ----------
+
+  it('[A-4·1] 写 A 资源不废 B 资源在途 GET（命名空间隔离）', () => {
+    // B 资源在途 GET 发起时取快照
+    const gB = cache.getGeneration('assets/contracts')
+    // A 资源写请求触发失效（不同 namespace）
+    cache.clearByPattern('/assets/assets/RC-1/mark-broken/')
+    expect(cache.getGeneration('assets/assets')).toBe(1) // A 的 namespace 已自增
+    // B 的在途回填不受影响
+    expect(
+      cache.setIfFresh(
+        '/assets/contracts/?page=1',
+        'b-data',
+        gB,
+        Date.now() - 10,
+        'assets/contracts',
+      ),
+    ).toBe(true)
+    expect(cache.get('/assets/contracts/?page=1')).toBe('b-data')
+  })
+
+  it('[A-4·2] namespace 首次写入前发生写请求，在途 GET 仍被拒（补正5：从 pattern 推导，不依赖现有 key）', () => {
+    // 缓存为空（该 namespace 尚无任何 key）时发起在途 GET
+    const g = cache.getGeneration('assets/assets')
+    expect(cache.get('/assets/assets/?page=1')).toBeUndefined() // 确认无 key
+    // 写请求到达：clearByPattern 找不到任何匹配 key，但代际必须自增
+    cache.clearByPattern('/assets/assets/')
+    // 在途旧 GET 的回填被拒（旧实现因无 key 可命中而漏废——本用例锁死修复）
+    expect(
+      cache.setIfFresh('/assets/assets/?page=1', 'stale', g, Date.now() - 10, 'assets/assets'),
+    ).toBe(false)
+    expect(cache.get('/assets/assets/?page=1')).toBeUndefined()
+  })
+
+  it('[A-4·3] clearByPattern 列表 pattern：同 namespace 在途 GET 被拒，他记录详情 key 不被删（对齐 :82-95 删除语义）', () => {
+    cache.set('/assets/assets/?page=1', 'list1')
+    cache.set('/assets/assets/RC-2/?', 'detail-other')
+    const g = cache.getGeneration('assets/assets') // 列表 GET 在途快照
+    cache.clearByPattern('/assets/assets/?') // 只清列表 pattern
+    // 删除语义：列表 key 被清，详情 key 保留
+    expect(cache.get('/assets/assets/?page=1')).toBeUndefined()
+    expect(cache.get('/assets/assets/RC-2/?')).toBe('detail-other')
+    // 代际语义：同 namespace（assets/assets）在途 GET 回填被拒
+    expect(
+      cache.setIfFresh('/assets/assets/?page=2', 'stale', g, Date.now() - 10, 'assets/assets'),
+    ).toBe(false)
+  })
+
+  // ---------- [P1/A-4] namespaceOf 纯函数规则 ----------
+
+  it('[A-4] namespaceOf：去 query/首尾斜杠取前两段；0 段空串；1 段取该段', () => {
+    expect(namespaceOf('/assets/assets/?page=1')).toBe('assets/assets')
+    expect(namespaceOf('/assets/assets/RC-1/mark-broken/')).toBe('assets/assets') // 与列表同族
+    expect(namespaceOf('/users/employees/')).toBe('users/employees')
+    expect(namespaceOf('/users/departments/')).toBe('users/departments') // 与 employees 分离
+    expect(namespaceOf('/notifications/')).toBe('notifications') // 1 段取该段
+    expect(namespaceOf('?')).toBe('') // 0 段 → 空串（由全局 epoch 覆盖）
+    expect(namespaceOf('')).toBe('')
+    expect(namespaceOf('/assets/assets')).toBe('assets/assets') // 无 query 无尾斜杠
   })
 })
 

@@ -102,11 +102,13 @@ export function useRecycleFormSubmit(options: {
    * 编辑模式提交（update）
    * 后端 service 白名单仅允许 recycle_asset_date/recycle_type/recycle_asset_description
    * （RECYCLE_ASSET_UPDATE_ALLOWED_FIELDS），发其余字段（如 recycle_asset_number）会 400。
-   * outasset_recordcode 仅用于 API 层定位记录（后端 serializer 中为 read_only）。
+   * recordcode 为 store 主键与 API 定位键。
+   * [P4/D-6] outasset_recordcode 为后端 read_only 关联字段（原 :105 注释已说明），
+   * 从 update payload 删除——写入只读字段属语义错误（当前被后端忽略，但污染请求契约）。
    */
   const submitUpdate = async (form: RecycleAssetFormData) => {
     await options.recycleStore.update({
-      outasset_recordcode: options.currentRecordcode(),
+      recordcode: options.currentRecordcode(),
       recycle_asset_date: form.recycle_asset_date,
       recycle_type: form.recycle_type,
       recycle_asset_description: form.recycle_asset_description || null,

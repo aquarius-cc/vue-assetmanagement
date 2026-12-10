@@ -55,8 +55,10 @@ export interface StorageCreateForm {
  * 用于更新仓库信息时的表单数据
  */
 export interface StorageUpdateForm extends Partial<StorageCreateForm> {
-  /** 仓库编码 (唯一标识，用于定位要更新的记录) */
+  /** 仓库编码 (业务编码，非定位键) */
   storage_code: string
+  /** 记录编码 (后端 lookup_field，用于定位要更新的记录) */
+  recordcode?: string
 }
 
 /**

@@ -2,120 +2,58 @@
  * @file 网络连通性测试模块，提供后端连通性检测功能（仅用于开发调试）
  * @module api/network
  * @exports
- *   - networkAPI: 网络连通性测试 API 对象（包含连通性检测方法）
+ *   - networkAPI.diagnose: 单次探测登录端点，返回结构化诊断结果（五态）
  * @callers
- *   - stores/networkStore: 网络连通性检测状态管理
- *   - views/LogIn: 登录前连通性预检
+ *   - stores/networkStore: 网络连通性检测状态管理（testNetwork 聚合）
  * @dependsOn
- *   - api/request.ts: 使用 request 实例
- *   - axios: 错误处理
+ *   - api/request.ts: 使用 get 函数（同源相对路径，经 Vite 代理，无 CORS）
  */
-import { request } from '@/api/index'
-import { TIMEOUT } from '@/api/config'
-import { isAxiosError } from 'axios'
 
-// 【修复】不缓存为模块级常量,确保 vitest vi.stubEnv 能在运行时覆盖
-function getServerUrl(): string {
-  return import.meta.env.VITE_SERVER_URL || ''
+import { get } from '@/api/request'
+
+/** 探测结论：与具体 HTTP 状态解耦，供 store 层单源映射两份语义报告 */
+export type DiagnoseKind =
+  | 'ok' // 2xx 或 405：端点存在且可达
+  | 'throttled' // 429：限流命中，端点仍活着
+  | 'route-missing' // 404：API 前缀/路由不匹配
+  | 'server-error' // 其它有状态码（5xx / 4xx 非上述）：后端故障
+  | 'unreachable' // 无状态码：断网 / 代理不可达
+
+export interface DiagnoseResult {
+  /** HTTP 状态码；无响应（unreachable）时为 undefined */
+  status?: number
+  kind: DiagnoseKind
 }
 
-/** HTML 实体转义，防止 XSS 注入 */
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
+/**
+ * 探测登录端点的可达性。
+ *
+ * 设计要点（BF/联调收口）：
+ * - 走 request.get 相对路径 → 同源 Vite 代理，消除 VITE_SERVER_URL 直连引发的 CORS；
+ * - 探测 GET /auth/login/：后端 DRF 返回 405（Allow: POST, OPTIONS），恰好证明端点存在；
+ *   405 不触发 LoginRateThrottle 的凭据校验、不消耗真实用户桶；
+ * - silentErrors=[405,429]：这两类是"预期成功信号"，抑制全局错误 toast；
+ *   silentNetworkErrors=true：断网时抑制"请求无响应"toast，诊断报告自身已表达；
+ * - 不使用 isAxiosError 判定：axios 版本差异下守卫形态不稳，改用结构化窄化断言读取 status。
+ */
+async function diagnose(): Promise<DiagnoseResult> {
+  try {
+    await get('/auth/login/', undefined, {
+      silentErrors: [405, 429],
+      silentNetworkErrors: true,
+    })
+    // 2xx 理论上不会出现在该端点（GET 恒 405），但兜底判 ok
+    return { kind: 'ok' }
+  } catch (error: unknown) {
+    // 结构化窄化：不依赖 isAxiosError，直接从 error.response.status 读取
+    const status = (error as { response?: { status?: number } }).response?.status
+    if (typeof status !== 'number') return { kind: 'unreachable' }
+
+    if (status === 405) return { status, kind: 'ok' }
+    if (status === 429) return { status, kind: 'throttled' }
+    if (status === 404) return { status, kind: 'route-missing' }
+    return { status, kind: 'server-error' }
+  }
 }
 
-// 网络连通性测试
-export const networkAPI = {
-  /**
-   * 测试后端连接
-   * 注意：此测试仅检测网络连通性，不涉及认证
-   * 生产环境中建议隐藏此功能（通过环境变量或feature flag控制）
-   */
-  testConnection: async (): Promise<{ status: string; message: string }> => {
-    try {
-      // 使用axios实例测试连接（自动携带token，如果有的话）
-      // 不使用fetch + no-cors，因为no-cors会返回opaque响应，无法判断真实状态
-      await request.get('/')
-      return {
-        status: 'success',
-        message: 'Django服务器连接正常',
-      }
-    } catch (error: unknown) {
-      if (isAxiosError(error)) {
-        if (error.code === 'ERR_NETWORK') {
-          return {
-            status: 'error',
-            message: '网络连接失败，请检查网络设置',
-          }
-        }
-        if (error.response) {
-          return {
-            status: 'success',
-            message: `服务器可达（状态码: ${escapeHtml(String(error.response.status))}）`,
-          }
-        }
-      }
-      return {
-        status: 'error',
-        message: `连接测试失败: ${escapeHtml(String(error))}`,
-      }
-    }
-  },
-
-  /**
-   * 测试登录接口
-   * 使用OPTIONS方法测试登录端点是否可达
-   */
-  testLoginAPI: async (): Promise<{ status: string; message: string; details?: unknown }> => {
-    // 生产环境不支持直连测试（通过 Nginx 代理,无直连地址）
-    const serverUrl = getServerUrl()
-    if (!serverUrl) {
-      return {
-        status: 'skipped',
-        message: '生产环境不支持直连测试,请通过 Nginx 代理访问',
-      }
-    }
-    try {
-      // 使用环境变量中的服务器地址，而非硬编码
-      const response = await fetch(`${serverUrl}/api/v1/auth/login/`, {
-        method: 'OPTIONS',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        // 预检超时对齐请求口径 TIMEOUT=15s（api/config.ts:17），裸 fetch 补超时防挂起（AR-3/AR-4）
-        signal: AbortSignal.timeout(TIMEOUT),
-      })
-
-      if (response.ok) {
-        return {
-          status: 'success',
-          message: '登录接口存在且可访问',
-          details: {
-            status: response.status,
-            headers: Object.fromEntries(response.headers.entries()),
-          },
-        }
-      } else {
-        return {
-          status: 'error',
-          message: `登录接口不可用: ${escapeHtml(String(response.status))} ${escapeHtml(response.statusText)}`,
-          details: {
-            status: response.status,
-            statusText: response.statusText,
-          },
-        }
-      }
-    } catch (error: unknown) {
-      return {
-        status: 'error',
-        message: `登录接口连接失败: ${escapeHtml(String(error))}`,
-        details: error,
-      }
-    }
-  },
-}
+export const networkAPI = { diagnose }

@@ -52,6 +52,8 @@ export interface RecycleAssetCreateForm {
 export interface RecycleAssetUpdateForm extends Partial<RecycleAssetCreateForm> {
   /** 主键 ID (用于定位要更新的记录) */
   id?: number
+  /** 记录编码 (后端 lookup_field，用于定位要更新的记录) */
+  recordcode: string
 }
 
 /**

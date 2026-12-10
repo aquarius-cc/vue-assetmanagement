@@ -13,6 +13,8 @@ import {
   showErrorMessage,
   notifyCallerError,
   isApiError,
+  formatFieldErrors,
+  extractFieldError,
 } from '../errorHandler'
 
 describe('errorHandler', () => {
@@ -167,5 +169,36 @@ describe('isApiError [M-21 / S6]', () => {
     expect(isApiError(null)).toBe(false)
     expect(isApiError(undefined)).toBe(false)
     expect(isApiError('oops')).toBe(false)
+  })
+})
+
+describe('formatFieldErrors / extractFieldError', () => {
+  it('数组值取首条并以 | 连接多字段', () => {
+    const data = { password: ['密码太短'], old_password: ['原密码错误'] }
+    expect(formatFieldErrors(data)).toBe('password: 密码太短 | old_password: 原密码错误')
+  })
+
+  it('嵌套对象展开为点路径', () => {
+    expect(formatFieldErrors({ items: { 0: { name: ['不能为空'] } } })).toBe(
+      'items.0.name: 不能为空',
+    )
+  })
+
+  it('空对象 / 非对象 / 数组返回 null', () => {
+    expect(formatFieldErrors({})).toBeNull()
+    expect(formatFieldErrors(null)).toBeNull()
+    expect(formatFieldErrors([])).toBeNull()
+    expect(formatFieldErrors('x')).toBeNull()
+  })
+
+  it('extractFieldError 去掉字段前缀返回首条', () => {
+    expect(extractFieldError({ password: ['密码太短'] })).toBe('密码太短')
+    expect(extractFieldError({ items: { 0: { name: ['不能为空'] } } })).toBe('不能为空')
+  })
+
+  it('extractFieldError 无错误返回 null', () => {
+    expect(extractFieldError({})).toBeNull()
+    expect(extractFieldError(null)).toBeNull()
+    expect(extractFieldError([])).toBeNull()
   })
 })

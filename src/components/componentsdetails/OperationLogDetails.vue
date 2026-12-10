@@ -99,8 +99,8 @@
           <CommonList
             :data="slotProps.data"
             :loading="slotProps.loading"
-            v-model:current-page="slotProps.currentPage"
-            v-model:page-size="slotProps.pageSize"
+            :current-page="slotProps.currentPage"
+            :page-size="slotProps.pageSize"
             :total="slotProps.total"
             :columns="columns"
             :enable-search="false"

@@ -1,42 +1,42 @@
-/** [批次4 S9] StorageForm 挂载覆盖（生成式浅挂载；行为断言随迭代加深） */
-import { mount } from '@vue/test-utils'
+/** [FR-9-EDIT-CASE] StorageForm 编辑态契约（模式键 + 回填 + payload 定位键） */
+import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const currentQuery: { value: Record<string, string> } = { value: {} }
+
+const { mockGetById, mockUpdate, mockCreate, mockPush, elMessage } = vi.hoisted(() => ({
+  mockGetById: vi.fn(async () => null),
+  mockUpdate: vi.fn(async () => ({})),
+  mockCreate: vi.fn(async () => ({})),
+  mockPush: vi.fn(),
+  elMessage: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: currentQuery.value, path: '/', params: {}, matched: [] }),
+  useRouter: () => ({ push: mockPush, go: vi.fn() }),
+}))
+
 vi.mock('element-plus', () => ({
-  ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
+  ElMessage: elMessage,
   ElMessageBox: { confirm: vi.fn(() => Promise.resolve('confirm')) },
 }))
-vi.mock('vue-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), go: vi.fn() }),
-  useRoute: () => ({ path: '/', params: {}, query: {}, matched: [] }),
-  onBeforeRouteUpdate: vi.fn(),
-  onBeforeRouteLeave: vi.fn(),
+
+vi.mock('@element-plus/icons-vue', () => ({
+  Edit: { template: '<span />' },
+  Plus: { template: '<span />' },
 }))
-import Component from '../StorageForm.vue'
-describe('StorageForm 挂载（S9 零覆盖补测）', () => {
-  it('浅挂载渲染不抛错', () => {
-    const wrapper = mount(Component, {
-      shallow: true,
-      global: {
-        plugins: [createPinia()],
-        stubs: {
-          'el-button': { template: '<div />' },
-          'el-card': { template: '<div />' },
-          'el-col': { template: '<div />' },
-          'el-form': { template: '<div />' },
-          'el-form-item': { template: '<div />' },
-          'el-icon': { template: '<div />' },
-          'el-input': { template: '<div />' },
-          'el-option': { template: '<div />' },
-          'el-row': { template: '<div />' },
-          'el-select': { template: '<div />' },
-        },
-      },
-    })
-    expect(wrapper.exists()).toBe(true)
-  })
-})
+
+vi.mock('@/stores/storageStore', () => ({
+  useStorageStore: () => ({
+    getById: mockGetById,
+    update: mockUpdate,
+    create: mockCreate,
+    setRefreshFlag: vi.fn(),
+    loading: false,
+  }),
+}))
 
 // [S9 生成式补测] 中和传递性 API 调用（组件→composable→store 链），禁真实请求（T12）
 vi.mock('@/api/request', () => ({
@@ -50,7 +50,6 @@ vi.mock('@/api/request', () => ({
   degradedCacheKeys: new Set(),
 }))
 
-// [S9 生成式补测] 经 @/api/index 的真实调用链一并中和（含 *API 命名导出与 request 对象）
 vi.mock('@/api/index', () => {
   const payload = { count: 0, results: [] as unknown[], page: 1, page_size: 20, total_pages: 0 }
   const mk = () => vi.fn(() => Promise.resolve(payload))
@@ -79,4 +78,100 @@ vi.mock('@/api/index', () => {
     operationLogAPI: apiStub(),
     harddiskSnAPI: apiStub(),
   }
+})
+
+import Component from '../StorageForm.vue'
+
+const stubs = {
+  'el-button': {
+    template: '<button class="el-button" @click="$emit(\'click\')"><slot /></button>',
+    props: ['type', 'loading'],
+    emits: ['click'],
+  },
+  'el-card': { template: '<div><slot name="header" /><slot /></div>' },
+  'el-col': { template: '<div class="el-col"><slot /></div>' },
+  'el-form': {
+    template: '<form class="el-form"><slot /></form>',
+    methods: {
+      validate(cb: (valid: boolean) => void) {
+        cb(true)
+      },
+      resetFields() {},
+    },
+  },
+  'el-form-item': { template: '<div class="el-form-item"><slot /></div>' },
+  'el-icon': { template: '<span class="el-icon"><slot /></span>' },
+  'el-input': {
+    template: '<input :value="modelValue ?? \'\'" />',
+    props: ['modelValue', 'disabled'],
+  },
+  'el-option': { template: '<div />' },
+  'el-row': { template: '<div class="el-row"><slot /></div>' },
+  'el-select': { template: '<select />', props: ['modelValue'] },
+}
+
+const mountForm = () =>
+  mount(Component, {
+    shallow: true,
+    global: { plugins: [createPinia()], stubs },
+  })
+
+const storageDetail = {
+  id: 1,
+  recordcode: 'ST-001',
+  storage_code: 'WH-A',
+  storage_name: 'A区仓库',
+  storage_address: '园区1号',
+  storage_type: 'newasset',
+  storage_description: '主仓',
+}
+
+describe('StorageForm 编辑态契约（FR-9）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    currentQuery.value = {}
+    mockGetById.mockResolvedValue(storageDetail)
+  })
+
+  it('浅挂载渲染不抛错', () => {
+    expect(mountForm().exists()).toBe(true)
+  })
+
+  it('[FR-9-EDIT-CASE] 编辑模式：query.code 触发编辑态、回填字段、payload 含定位键', async () => {
+    currentQuery.value = { code: 'ST-001' }
+    const wrapper = mountForm()
+    await flushPromises()
+
+    // 编辑态识别：标题为「仓库信息编辑」
+    expect(wrapper.text()).toContain('仓库信息编辑')
+    expect(mockGetById).toHaveBeenCalledWith('ST-001')
+
+    // 回填：业务编码与定位键不同源
+    const inputs = wrapper.findAll('input')
+    expect(inputs.some((i) => (i.element as HTMLInputElement).value === 'WH-A')).toBe(true)
+
+    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('提交'))
+    expect(submitBtn).toBeTruthy()
+    await submitBtn!.trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(mockUpdate).toHaveBeenCalled())
+
+    const payload = mockUpdate.mock.calls[0][0] as Record<string, unknown>
+    expect(payload).toHaveProperty('recordcode', 'ST-001')
+    expect(payload).toHaveProperty('storage_code', 'WH-A')
+    expect(payload.storage_code).not.toBe(payload.recordcode)
+  })
+
+  it('[FR-9-EDIT-CASE] 新增模式：空 query 不请求详情、提交走 create', async () => {
+    const wrapper = mountForm()
+    await flushPromises()
+    expect(wrapper.text()).toContain('仓库录入')
+    expect(mockGetById).not.toHaveBeenCalled()
+
+    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('提交'))
+    await submitBtn!.trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(mockCreate).toHaveBeenCalled())
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
 })

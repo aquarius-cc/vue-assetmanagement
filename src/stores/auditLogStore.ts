@@ -97,10 +97,16 @@ export const useAuditLogStore = defineStore('auditLog', () => {
   }
 
   // ===== 导出数据获取 =====
+  /**
+   * [P4/D-5] 拉取全部符合条件的审计日志（分页循环直到取满，修复旧实现「只取第一页 100 条」死接口）。
+   * 每页 page_size=100（与后端 MAX_PAGE_SIZE 对齐，超限静默钳位）；按首页 response.count 计算
+   * 所需页数并加 FETCH_ALL_MAX_PAGES 上限保护（防服务端 count 异常导致死循环）。
+   */
+  const FETCH_ALL_PAGE_SIZE = 100
+  const FETCH_ALL_MAX_PAGES = 500 // 500 × 100 = 50000 条上限，远超实际审计量
   async function fetchAllData(overrides?: Partial<AuditLogQueryParams>): Promise<AuditLog[]> {
-    const response = await auditLogAPI.getAuditLogs({
-      page: 1,
-      page_size: 100, // 与后端 MAX_PAGE_SIZE 对齐，超限会被静默钳位
+    const baseParams: AuditLogQueryParams = {
+      page_size: FETCH_ALL_PAGE_SIZE,
       ...(filterForm.value.app_label && { app_label: filterForm.value.app_label }),
       ...(filterForm.value.operation_type && { operation_type: filterForm.value.operation_type }),
       ...(filterForm.value.operator_jobcode && {
@@ -109,8 +115,19 @@ export const useAuditLogStore = defineStore('auditLog', () => {
       ...(filterForm.value.record_code && { record_code: filterForm.value.record_code }),
       ...(dateRange.value && { start_date: dateRange.value[0], end_date: dateRange.value[1] }),
       ...overrides,
-    })
-    return response.results
+    }
+    const all: AuditLog[] = []
+    for (let page = 1; page <= FETCH_ALL_MAX_PAGES; page++) {
+      const response: AuditLogListResponse = await auditLogAPI.getAuditLogs({
+        ...baseParams,
+        page,
+      })
+      const pageResults = response.results ?? []
+      all.push(...pageResults)
+      // 取满即停：本页不足一页 或 已累计到 count
+      if (pageResults.length < FETCH_ALL_PAGE_SIZE || all.length >= (response.count ?? 0)) break
+    }
+    return all
   }
 
   // ===== 日志详情 =====

@@ -89,6 +89,16 @@ export function encodeToken(key: string, value: string): void {
 }
 
 /**
+ * [P5/F-2] 以 JSON 形态存储的键：authInfo / myPermissions 由 auth.ts 经
+ * encodeToken(key, JSON.stringify(...)) 写入（:217/:298/:345）。这类值可能是短 JSON
+ * （如 myPermissions 空权限集、authInfo 最小形态），旧「'.' 分隔符或长度 > 20」阈值
+ * 会误杀（{} 长度 2 → 判无效 → 返回 null → 触发误重登录）。按 key 分流校验：
+ * JSON 键走 JSON.parse 结构校验，其余（JWT access/refresh token）保留原阈值——
+ * 不全局下调到 >=2，否则任意乱码都能通过，削弱损坏检测。
+ */
+const JSON_STORAGE_KEYS = new Set(['authInfo', 'myPermissions'])
+
+/**
  * 获取混淆后的 Token
  * @param key - localStorage 键名
  * @returns Token 值，如果解密失败返回 null（触发重新登录）
@@ -100,7 +110,17 @@ export function decodeToken(key: string): string | null {
   try {
     const decrypted = xorDecrypt(encrypted, CRYPTO_KEY)
 
-    // 验证解密结果是否有效（JWT Token 应包含 . 分隔符，或长度足够）
+    // [P5/F-2] JSON 存储键：结构校验（可解析为非 null 对象即有效）
+    if (JSON_STORAGE_KEYS.has(key)) {
+      try {
+        const parsed: unknown = JSON.parse(decrypted)
+        return parsed !== null && typeof parsed === 'object' ? decrypted : null
+      } catch {
+        return null
+      }
+    }
+
+    // 非 JSON 键（JWT）：验证解密结果是否有效（应包含 . 分隔符，或长度足够）
     if (decrypted.includes('.') || decrypted.length > 20) {
       return decrypted
     }

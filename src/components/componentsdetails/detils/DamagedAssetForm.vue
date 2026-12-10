@@ -1,7 +1,7 @@
 <!--
   DamagedAssetForm.vue
   待报废资产表单页面（新增/编辑）
-  模式判断：route.query.id 存在为编辑模式，否则为新增模式
+  模式判断：route.query.code 存在为编辑模式，否则为新增模式
   功能：
   - 新增待报废资产记录
   - 编辑已有待报废资产记录
@@ -452,8 +452,11 @@ const submitForm = () => {
     submittingLocal.value = true
     try {
       if (isEditMode.value) {
-        // 编辑模式：submitData 已包含damaged_asset_code（主键）
-        await damagedAssetStore.update(submitData.value)
+        // 编辑模式：submitData 的 asset_recordcode 为资产编码，定位键另需 recordcode
+        await damagedAssetStore.update({
+          ...submitData.value,
+          recordcode: route.query.code as string,
+        })
         ElMessage.success('待报废资产修改成功！')
       } else {
         await damagedAssetStore.create(submitData.value)

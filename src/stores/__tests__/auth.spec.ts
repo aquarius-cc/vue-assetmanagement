@@ -1,6 +1,7 @@
 // TECHNICAL_DEBT: >500 lines（存量文件，2026-07-07 基线前已超限；本次修改新增 <50 行，暂不拆分）
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../auth'
 import { permissionsAPI } from '@/api/permissions'
 
@@ -23,6 +24,7 @@ vi.mock('@/api/auth', () => ({
   authAPI: {
     login: vi.fn(),
     logout: vi.fn(),
+    changePassword: vi.fn(),
     getCurrentUserProfile: vi.fn(),
   },
 }))
@@ -223,6 +225,74 @@ describe('AuthStore', () => {
       expect(authStore.userRole).toBe('regular_user')
       expect(authStore.userDepartmentCode).toBeNull()
     })
+
+    it('默认提示退出成功', async () => {
+      const { authAPI } = await import('@/api/auth')
+      authStore.refresh_token = 'refresh-token-123'
+      vi.mocked(authAPI.logout).mockResolvedValue(undefined)
+
+      await authStore.logout()
+
+      expect(ElMessage.success).toHaveBeenCalledWith('退出成功')
+    })
+
+    it('silent=true 时不提示成功', async () => {
+      const { authAPI } = await import('@/api/auth')
+      authStore.refresh_token = 'refresh-token-123'
+      vi.mocked(authAPI.logout).mockResolvedValue(undefined)
+
+      await authStore.logout(true)
+
+      expect(ElMessage.success).not.toHaveBeenCalled()
+    })
+
+    it('silent=true 且接口异常时不提示警告', async () => {
+      const { authAPI } = await import('@/api/auth')
+      authStore.refresh_token = 'refresh-token-123'
+      vi.mocked(authAPI.logout).mockRejectedValue(new Error('网络异常'))
+
+      await authStore.logout(true)
+
+      expect(ElMessage.warning).not.toHaveBeenCalled()
+      expect(authStore.isLoggedIn).toBe(false)
+    })
+  })
+
+  describe('changePassword', () => {
+    it('成功后调用 authAPI 并静默登出', async () => {
+      const { authAPI } = await import('@/api/auth')
+
+      authStore.refresh_token = 'refresh-token-123'
+      vi.mocked(authAPI.changePassword).mockResolvedValue({
+        success: true,
+        message: '密码修改成功',
+        notified: false,
+      })
+      vi.mocked(authAPI.logout).mockResolvedValue(undefined)
+
+      const result = await authStore.changePassword({ old_password: 'old', password: 'new' })
+
+      expect(authAPI.changePassword).toHaveBeenCalledWith({ old_password: 'old', password: 'new' })
+      expect(authAPI.logout).toHaveBeenCalledWith('refresh-token-123')
+      expect(result).toEqual({ success: true, message: '密码修改成功', notified: false })
+      expect(ElMessage.success).not.toHaveBeenCalled()
+      expect(authStore.isLoggedIn).toBe(false)
+    })
+
+    it('失败时不触发登出并原样返回结果', async () => {
+      const { authAPI } = await import('@/api/auth')
+
+      vi.mocked(authAPI.changePassword).mockResolvedValue({
+        success: false,
+        message: '原密码错误',
+        notified: false,
+      })
+
+      const result = await authStore.changePassword({ old_password: 'bad', password: 'new' })
+
+      expect(authAPI.logout).not.toHaveBeenCalled()
+      expect(result).toEqual({ success: false, message: '原密码错误', notified: false })
+    })
   })
 
   describe('initAuthState', () => {
@@ -335,6 +405,129 @@ describe('AuthStore', () => {
 
       expect(await authStore.initAuthState()).toBe(true)
       expect(decodeToken.mock.calls.length).toBe(callsAfterFirst)
+    })
+
+    // ===== [P1/A-2] 瞬时故障分级（拍板4·A1：保留会话 + 不置 authInitialized + 重抛） =====
+
+    /** 构造无 response 的 AxiosError（isTransientError 判定为瞬时的标准形态） */
+    function makeTransientAxiosError(): Error & { isAxiosError: boolean; code: string } {
+      const err = new Error('Network Error') as Error & {
+        isAxiosError: boolean
+        code: string
+      }
+      err.isAxiosError = true
+      err.code = 'ERR_NETWORK'
+      return err
+    }
+
+    it('cookie通道瞬时故障应保留会话、不置authInitialized并重抛原错误', async () => {
+      device.detectAuthChannel.mockReturnValue('cookie')
+      const { refreshAccessToken } = vi.mocked(await import('@/utils/tokenRefresh'))
+      const transientErr = makeTransientAxiosError()
+      vi.mocked(refreshAccessToken).mockRejectedValueOnce(transientErr)
+
+      await expect(authStore.initAuthState()).rejects.toBe(transientErr) // 原对象引用重抛
+
+      // 瞬时：会话保留（未登出）、authInitialized 不置位（下次导航/横幅重试可重验）、
+      // 横幅状态置位（App.vue 消费）、pendingRetryRoute 由 guard 侧存（store 拿不到 to）
+      expect(authStore.authInitialized).toBe(false)
+      expect(authStore.isLoggedIn).toBe(false) // verifyCookieSession 未走到 getAuthInfo，本就未登录
+      // 横幅位由 initAuthState 瞬时分支置位（App.vue 消费）；pendingRetryRoute 由
+      // guard 侧存 to.fullPath（store 拿不到 to），initAuthState 重抛路径保持 null
+      expect(authStore.authInitTransient).toBe(true)
+      expect(authStore.pendingRetryRoute).toBeNull()
+    })
+
+    it('瞬时故障后重试成功应置authInitialized并清横幅位（自愈）', async () => {
+      device.detectAuthChannel.mockReturnValue('cookie')
+      const { refreshAccessToken } = vi.mocked(await import('@/utils/tokenRefresh'))
+      const { authAPI } = await import('@/api/auth')
+
+      vi.mocked(refreshAccessToken).mockRejectedValueOnce(makeTransientAxiosError())
+      await expect(authStore.initAuthState()).rejects.toThrow()
+      expect(authStore.authInitTransient).toBe(true)
+
+      // 横幅重试：网络恢复 → 成功路径
+      vi.mocked(refreshAccessToken).mockResolvedValueOnce('cookie-access-token')
+      vi.mocked(authAPI.getCurrentUserProfile).mockResolvedValue({
+        auth_id: 1,
+        auth_username: 'admin',
+        auth_is_active: true,
+      } as any)
+
+      const result = await authStore.initAuthState()
+
+      expect(result).toBe(true)
+      expect(authStore.authInitialized).toBe(true)
+      expect(authStore.authInitTransient).toBe(false) // 横幅消隐
+      expect(authStore.isLoggedIn).toBe(true)
+    })
+
+    it('cookie通道终态失败应登出并置authInitialized（守卫不再重复初始化）', async () => {
+      device.detectAuthChannel.mockReturnValue('cookie')
+      const { refreshAccessToken } = vi.mocked(await import('@/utils/tokenRefresh'))
+      // 401 响应 = 终态（非瞬时）
+      const terminalErr = Object.assign(new Error('Unauthorized'), {
+        isAxiosError: true,
+        code: 'ERR_BAD_REQUEST',
+        response: { status: 401, data: {} },
+      })
+      vi.mocked(refreshAccessToken).mockRejectedValueOnce(terminalErr)
+
+      const result = await authStore.initAuthState()
+
+      expect(result).toBe(false)
+      expect(authStore.authInitialized).toBe(true) // 终态置位，守卫不重复初始化
+      expect(authStore.isLoggedIn).toBe(false)
+      expect(authStore.authInitTransient).toBe(false)
+    })
+
+    it('getAuthInfo瞬时故障应保留会话（不登出）且复用原error对象引用', async () => {
+      const { authAPI } = await import('@/api/auth')
+      const transientErr = makeTransientAxiosError()
+      vi.mocked(authAPI.getCurrentUserProfile).mockRejectedValueOnce(transientErr)
+
+      await expect(authStore.getAuthInfo()).rejects.toBe(transientErr) // 不 new Error，同引用
+
+      expect(authStore.isLoggedIn).toBe(false) // 本就未登录（无登出动作发生）
+      // 红线2：message 变异为约定文案（供上层/guards 消费），对象身份不变
+      expect((transientErr as Error).message).toBe('获取用户信息失败')
+    })
+
+    it('handleAuthFailure同一error引用二次判定应幂等（WeakSet去重，不二次登出）', async () => {
+      const { authAPI } = await import('@/api/auth')
+      const terminalErr = Object.assign(new Error('Unauthorized'), {
+        isAxiosError: true,
+        code: 'ERR_BAD_REQUEST',
+        response: { status: 401, data: {} },
+      })
+      vi.mocked(authAPI.getCurrentUserProfile).mockRejectedValueOnce(terminalErr)
+
+      await expect(authStore.getAuthInfo()).rejects.toThrow()
+      expect(authStore.isLoggedIn).toBe(false) // 第一次判定已登出
+
+      // 同一引用第二次进入（模拟 getAuthInfo→guard 冒泡链）：WeakSet 短路，
+      // 返回同一判定（终态 false），不重复登出/日志（红线1：登出唯一出口且恰一次）
+      expect(authStore.handleAuthFailure(terminalErr, '二次判定')).toBe(false)
+      expect(authStore.handleAuthFailure(terminalErr, '三次判定')).toBe(false)
+    })
+
+    it('handleAuthFailure瞬时错误应返回true且保留会话', async () => {
+      const transientErr = makeTransientAxiosError()
+      expect(authStore.handleAuthFailure(transientErr, '瞬时判定')).toBe(true)
+      expect(authStore.authInitTransient).toBe(false) // handleAuthFailure 本身不置横幅位（initAuthState/guard 侧置）
+      // 同一引用二次进入幂等
+      expect(authStore.handleAuthFailure(transientErr, '瞬时二次')).toBe(true)
+    })
+
+    it('silentLogout应清空authInitTransient与pendingRetryRoute（同生同灭）', async () => {
+      authStore.authInitTransient = true
+      authStore.pendingRetryRoute = '/main/assetdetails/RC-1'
+
+      authStore.silentLogout()
+
+      expect(authStore.authInitTransient).toBe(false)
+      expect(authStore.pendingRetryRoute).toBeNull()
     })
   })
 

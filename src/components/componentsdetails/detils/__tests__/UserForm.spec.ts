@@ -81,3 +81,5 @@ vi.mock('@/api/index', () => {
     harddiskSnAPI: apiStub(),
   }
 })
+
+// [FR-9-EDIT-CASE] 编辑态契约：静态键名由 Python 护栏 E-1~E-4 守护（scripts/check_edit_form_contract.py）

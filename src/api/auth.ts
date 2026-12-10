@@ -12,7 +12,21 @@
  */
 import { request, unwrapResponse } from '@/api/index'
 import { logError } from '@/utils/logger'
-import type { LoginRequest, LoginResponse, AuthUser, LogoutResponse } from '@/types/authuser'
+import {
+  getErrorMessage,
+  isApiError,
+  getAxiosStatus,
+  getAxiosResponseData,
+  extractFieldError,
+} from '@/utils/errorHandler'
+import type {
+  LoginRequest,
+  LoginResponse,
+  AuthUser,
+  LogoutResponse,
+  ChangePasswordRequest,
+  PasswordChangeResult,
+} from '@/types/authuser'
 
 /**
  * 认证模块 API
@@ -89,8 +103,60 @@ export const authAPI = {
     }
   },
 
-  // [HR-04] 已删除 resetPassword、resetPasswordWithFeedback、changePassword 方法
-  // 原因：后端 /auth/reset-password/ 和 /auth/change-password/ 端点已无效
+  /**
+   * 修改当前用户登录密码
+   * @description 调用 PUT /api/auth/profile/（UserProfileUpdateSerializer）
+   * @param data 原密码 + 新密码
+   * @returns Promise<PasswordChangeResult> 统一结果（不抛出）
+   *
+   * 错误处理契约（DR-1：与拦截器静默判定同源）：
+   * - 400 命中 silentErrors，由本方法解析 data 字段错误并交给调用方展示一次；
+   * - 网络层命中 silentNetworkErrors，由调用方兜底一次；
+   * - 其它状态（403/500/会话失效）拦截器已提示，notified=true。
+   */
+  async changePassword(data: ChangePasswordRequest): Promise<PasswordChangeResult> {
+    try {
+      const res = await request.put<unknown>('/auth/profile/', data, {
+        silentErrors: [400],
+        silentNetworkErrors: true,
+      })
+      // 防御性分支：request.put 声明非空，此处仅防拦截器异常解析为 undefined
+      if (!res) {
+        return { success: false, message: '修改密码失败，请重新登录', notified: false }
+      }
+      return res.code === 0
+        ? { success: true, message: res.message || '密码修改成功', notified: false }
+        : { success: false, message: res.message || '修改密码失败', notified: false }
+    } catch (error: unknown) {
+      // 非 Axios（含会话刷新错误）：拦截器/登出流程已提示，不二次弹
+      if (!isApiError(error)) {
+        return {
+          success: false,
+          message: getErrorMessage(error, '修改密码失败，请稍后重试'),
+          notified: true,
+        }
+      }
+      const status = getAxiosStatus(error)
+      // 镜像拦截器静默判定（request.ts silentErrors / silentNetworkErrors）→ 无人提示过，弹窗兜底
+      const cfg = error.config
+      const silenced =
+        (cfg?.silentErrors?.includes(status) ?? false) ||
+        (status === 0 && cfg?.silentNetworkErrors === true && Boolean(error.request))
+      if (status === 400) {
+        const payload = getAxiosResponseData(error)
+        return {
+          success: false,
+          message: extractFieldError(payload?.data) || '修改密码失败，请检查输入',
+          notified: !silenced,
+        }
+      }
+      return {
+        success: false,
+        message: getErrorMessage(error, '修改密码失败，请稍后重试'),
+        notified: !silenced,
+      }
+    }
+  },
 
   /**
    * 获取当前用户信息

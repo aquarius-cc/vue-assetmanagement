@@ -42,7 +42,7 @@
       <el-col :xs="24" :sm="24" :md="12" :lg="12" :xl="12">
         <DashboardStatCard
           title="资产发放信息"
-          icon="Download"
+          :icon="Download"
           :stats="[
             { value: distributeStats.monthlyDistributed, label: '本月发放' },
             { value: distributeStats.totalDistributed, label: '总发放数' },
@@ -66,7 +66,7 @@
       <el-col :xs="24" :sm="24" :md="12" :lg="12" :xl="12">
         <DashboardStatCard
           title="资产回收信息"
-          icon="Upload"
+          :icon="Upload"
           :stats="[
             { value: recycleStats.monthlyRecycled, label: '本月回收' },
             { value: recycleStats.totalRecycled, label: '总回收数' },
@@ -94,7 +94,7 @@
       <el-col :xs="24" :sm="24" :md="12" :lg="12" :xl="12">
         <DashboardStatCard
           title="资产状态全景"
-          icon="DataAnalysis"
+          :icon="DataAnalysis"
           :stats="[]"
           card-class="status-overview-card"
         >
@@ -132,6 +132,8 @@
 <script lang="ts" setup>
 import { defineAsyncComponent } from 'vue'
 import { useRouter } from 'vue-router'
+// [P4/E-1] 统计卡片图标显式导入（EP 图标未全局注册，原 icon="Download" 字符串渲染为未知元素）
+import { Download, Upload, DataAnalysis } from '@element-plus/icons-vue'
 import DashboardStatCard from '@/components/commoncomponents/DashboardStatCard.vue'
 import DashboardWelcomeBar from '@/components/commoncomponents/DashboardWelcomeBar.vue'
 import DashboardRecentList from '@/components/commoncomponents/DashboardRecentList.vue'
@@ -147,6 +149,8 @@ const DashboardDistributionSection = defineAsyncComponent(
 )
 import DashboardAlertsSection from '@/components/DashboardAlertsSection.vue'
 import { useDashboardPage } from '@/composables/useDashboardPage'
+import { useAssetCodeResolver } from '@/composables/useAssetCodeResolver'
+import { ElMessage } from 'element-plus'
 
 const router = useRouter()
 
@@ -187,8 +191,19 @@ const handleMonthChange = (dateRange: string) => {
   dashboardStore.fetchAssetTrend({ start_date, end_date })
 }
 
-const handleSelectAsset = (assetCode: string) => {
-  router.push(`/main/assetdetails/${assetCode}`)
+// [P3/C-1] 到期/维护提醒跳转：后端 dashboard_selector 只返回物理 asset_code，而
+// BasicAssetDetails 以 query.code 作 recordcode 取数（ID-2 取键契约）——经
+// useAssetCodeResolver 解析（与 AssetQuickScan 共用单一实现）后再跳，修复原
+// `/main/assetdetails/${assetCode}` 导航丢失（AssetContentDetails 从不读 params）。
+const { resolve: resolveAssetCode } = useAssetCodeResolver()
+
+const handleSelectAsset = async (assetCode: string) => {
+  const code = await resolveAssetCode(assetCode)
+  if (!code) {
+    ElMessage.warning('未找到对应资产或匹配到多条，请从资产列表精确检索')
+    return
+  }
+  await router.push({ name: 'BasicAssetDetails', query: { code } })
 }
 </script>
 

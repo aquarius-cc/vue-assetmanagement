@@ -233,6 +233,18 @@ export default defineConfig(({ mode }) => {
       // 从 .env 读取端口，若无则默认 5173
       port: env.VITE_PORT ? parseInt(env.VITE_PORT, 10) : 5173,
       // port: 5173,
+      // [PATCH-FE] dev watcher 忽略体积大/非源码目录：残留产物（如 .stryker-tmp 内
+      // 指向已失效 Trae 沙箱缓存的 node_modules junction、coverage、dist）会被 chokidar
+      // 下探，导致启动挂起、端口在但无响应。此处显式排除，与 Vite 默认 ignored 合并。
+      watch: {
+        ignored: [
+          '**/.stryker-tmp/**',
+          '**/coverage/**',
+          '**/dist/**',
+          '**/reports/**',
+          '**/.git_bak/**',
+        ],
+      },
       // 代理配置解决CORS问题
       proxy: {
         '/api': {

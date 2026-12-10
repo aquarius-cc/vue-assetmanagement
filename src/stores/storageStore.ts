@@ -19,7 +19,7 @@
  */
 import { createEntityStore, withPaginationDefaults } from '@/stores/createEntityStore'
 import { storageAPI } from '@/api/storage'
-import type { Storage, StorageCreateForm, StorageUpdateForm } from '@/types/storage'
+import type { Storage, StorageCreateForm } from '@/types/storage'
 import { ElMessage } from 'element-plus'
 import type { PaginationQuery } from '@/stores/createEntityStore'
 import type { StorageBatchCreateResult } from '@/api/storage'
@@ -57,7 +57,7 @@ export const useStorageStore = createEntityStore<Storage, PaginationQuery>('stor
     },
     getById: (code) => storageAPI.getStorageByRecordcode(code),
     create: (data) => storageAPI.createStorage(data as StorageCreateForm),
-    update: (data) => storageAPI.updateStorage(data as StorageUpdateForm & { recordcode?: string }),
+    update: (data) => storageAPI.updateStorage(data),
     delete: (code) => {
       return storageAPI.deleteStorage(code)
     },

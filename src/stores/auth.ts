@@ -19,7 +19,12 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { authAPI } from '@/api/auth'
 import { ElMessage } from 'element-plus'
-import type { LoginForm, AuthInfo } from '@/types/authuser'
+import type {
+  LoginForm,
+  AuthInfo,
+  ChangePasswordRequest,
+  PasswordChangeResult,
+} from '@/types/authuser'
 import { encodeToken, decodeToken, removeToken, clearAllAuthTokens } from '@/utils/tokenObfuscator'
 import { setInMemoryAccessToken, clearInMemoryAccessToken } from '@/utils/tokenMemory'
 import { detectAuthChannel } from '@/utils/device'
@@ -32,6 +37,12 @@ import { DEFAULT_ROLE } from '@/constants/roles'
 import { decodeJWTPayload } from '@/utils/decodeJwt'
 import { logError, logWarn, resetTraceId } from '@/utils/logger'
 import { clearAllCache, setCacheIdentityScope } from '@/api/request'
+import { isTransientError } from '@/utils/requestErrors'
+
+// [P1/A-2] 认证失败判定去重：同一 error 对象引用只判定一次（防 getAuthInfo→guard 链
+// 对同一错误二次 silentLogout/二次日志）。必须 keyed 在原始对象引用上——调用方
+// 复用原对象再抛（不得 new Error），否则身份断裂使去重失效。
+const handledAuthErrors = new WeakSet<object>()
 
 export const useAuthStore = defineStore('AuthUser', () => {
   const authInfo = ref<AuthInfo | null>(null) // 认证用户信息
@@ -54,6 +65,37 @@ export const useAuthStore = defineStore('AuthUser', () => {
 
   // 初始化是否已完成（避免守卫/登录页重复触发 initAuthState）
   const authInitialized = ref(false)
+
+  // [P1/A-2·拍板4/A1] 首屏瞬时故障状态（横幅驱动，与 pendingRetryRoute 同生同灭）：
+  // authInitTransient=true → App.vue 渲染「网络连接异常，无法验证登录状态 [重试]」横幅
+  const authInitTransient = ref(false)
+  // 被取消导航的目标路由（to.fullPath）：横幅重试成功后 router.replace 回目标页
+  const pendingRetryRoute = ref<string | null>(null)
+
+  /**
+   * [P1/A-2] 认证失败唯一决策出口（红线1：登出只发生在这一处）。
+   * @returns true = 瞬时故障（保留会话，可重试）；false = 终态失效（已静默登出）
+   *
+   * WeakSet 以**原始 error 对象引用**为键去重：同一错误沿 getAuthInfo→guard 冒泡链
+   * 二次进入时直接返回缓存判定，不重复 silentLogout/logError。调用方必须复用原
+   * 对象再抛（变异 message 可以），不得 new Error——否则身份断裂，去重失效。
+   * 非对象错误（如 JSON.parse 的 SyntaxError 亦为对象；纯 string/number）恒终态。
+   */
+  function handleAuthFailure(error: unknown, scope: string): boolean {
+    const transient = isTransientError(error)
+    const isObj = typeof error === 'object' && error !== null
+    if (!isObj || !handledAuthErrors.has(error as object)) {
+      if (isObj) handledAuthErrors.add(error as object)
+      if (transient) {
+        // logWarn 第 3 参为 context（LogContext），非 err——error 包进 context 对象保留诊断信息
+        logWarn('stores/auth', `${scope}：瞬时故障，保留会话`, { error })
+      } else {
+        logError('stores/auth', `${scope}：会话失效`, error)
+        silentLogout()
+      }
+    }
+    return transient
+  }
 
   /**
    * 重置认证状态（logout/silentLogout 共用，DR-1）
@@ -79,6 +121,10 @@ export const useAuthStore = defineStore('AuthUser', () => {
     setCacheIdentityScope('')
     // [M-RC-11] 会话级 trace_id 随认证态一并重置（logout/silentLogout 共用，DR-1）
     resetTraceId()
+    // [P1/A-2] 瞬时故障状态与 pendingRetryRoute 同生同灭：任何登出（含 silentLogout）
+    // 一并清空，防下次误跳旧路由
+    authInitTransient.value = false
+    pendingRetryRoute.value = null
   }
 
   // ===== 私有 helper（复用 DR-1） =====
@@ -152,8 +198,9 @@ export const useAuthStore = defineStore('AuthUser', () => {
       applyRbacFromJwt(savedAccessToken)
       return true
     } catch (error) {
-      logError('stores/auth', '恢复用户状态失败', error)
-      silentLogout()
+      // [P1/A-2] JSON 解析失败为非 Axios 错误 → handleAuthFailure 判终态登出（红线1：
+      // 唯一出口，无豁免条款）；瞬时（理论不可达，解析无网络）保留会话由上层重试
+      handleAuthFailure(error, '恢复用户状态失败')
       return false
     }
   }
@@ -168,8 +215,11 @@ export const useAuthStore = defineStore('AuthUser', () => {
       await getAuthInfo()
       return isLoggedIn.value
     } catch (error) {
-      logError('stores/auth', 'Cookie 会话验证失败', error)
-      silentLogout()
+      // [P1/A-2] 瞬时：重抛原错误（复用原对象引用，WeakSet 去重跨层生效），由
+      // initAuthState 入口 → guard 最外层 catch 统一走「横幅 + 取消导航」；
+      // 终态：handleAuthFailure 已登出，吞错返回 false（守卫回落 /login）
+      if (isTransientError(error)) throw error
+      handleAuthFailure(error, 'Cookie 会话验证失败')
       return false
     }
   }
@@ -211,6 +261,11 @@ export const useAuthStore = defineStore('AuthUser', () => {
       // 非敏感用户信息始终持久化（供 WS jobcode、记住用户名等场景）
       encodeToken('authInfo', JSON.stringify(authUserData))
 
+      // [P1/A-2] 登录成功：清瞬时故障横幅位与 pendingRetryRoute（同生同灭的另一半，
+      // 防登录成功后误跳旧路由）
+      authInitTransient.value = false
+      pendingRetryRoute.value = null
+
       // 登录成功后加载权限（不 await，避免阻塞登录返回）
       void loadMyPermissions()
       return { success: true, message: '登录成功' }
@@ -228,25 +283,36 @@ export const useAuthStore = defineStore('AuthUser', () => {
   /**
    * 用户退出登录（完整流程）
    * @description 双通道：bearer 传 refresh 作废；cookie 空 body 由后端读 Cookie 并清除
+   * @param silent 为 true 时抑制成功/异常提示（改密后静默登出复用）
    */
-  const logout = async () => {
+  const logout = async (silent = false) => {
     try {
       const channel = detectAuthChannel()
       const token = refresh_token.value || decodeToken('refresh_token')
 
       if (channel === 'cookie' || token) {
         await authAPI.logout(token || undefined)
-        ElMessage.success('退出成功')
+        if (!silent) ElMessage.success('退出成功')
       } else {
         logWarn('stores/auth', '退出登录时未找到 refresh_token，仅清除本地状态')
-        ElMessage.success('已退出登录')
+        if (!silent) ElMessage.success('已退出登录')
       }
     } catch (error) {
       logError('stores/auth', '退出登录接口异常，仍清除本地状态', error)
-      ElMessage.warning('退出登录时服务端通信异常，已清除本地状态')
+      if (!silent) ElMessage.warning('退出登录时服务端通信异常，已清除本地状态')
     } finally {
       resetAuthState()
     }
+  }
+
+  /**
+   * 修改当前用户密码
+   * @description 成功后后端已吊销全部 refresh token，故立即静默登出（含清 Cookie）
+   */
+  const changePassword = async (data: ChangePasswordRequest): Promise<PasswordChangeResult> => {
+    const result = await authAPI.changePassword(data)
+    if (result.success) await logout(true)
+    return result
   }
 
   /**
@@ -261,15 +327,36 @@ export const useAuthStore = defineStore('AuthUser', () => {
    * @description
    *   - bearer 通道：从 localStorage 恢复
    *   - cookie 通道：refresh 端点验证会话并获取 access（供 WS），再拉取 profile
+   *   - [P1/A-2] 入口**不提前置 authInitialized=true**（原 :284 提前置位导致瞬时
+   *     故障后本会话不再重验、强制登出且不自愈）：成功→置 true；瞬时→不置位、
+   *     清横幅位、重抛原错误（guard 最外层 catch 走「横幅 + 取消导航 + pendingRetryRoute」）；
+   *     终态→handleAuthFailure 已登出，置 true 返回 false
    * @returns 是否成功恢复登录状态
    */
   const initAuthState = async (): Promise<boolean> => {
     if (authInitialized.value) return isLoggedIn.value
-    authInitialized.value = true
 
     const channel = detectAuthChannel()
-    if (channel === 'cookie') return verifyCookieSession()
-    return restoreBearerSession()
+    try {
+      const restored =
+        channel === 'cookie' ? await verifyCookieSession() : await restoreBearerSession()
+      authInitialized.value = true
+      authInitTransient.value = false
+      return restored
+    } catch (error) {
+      // 瞬时：verifyCookieSession 重抛的 AxiosError（无 response）在此冒泡——
+      // 不置 authInitialized（下次导航/横幅重试可重验），清终态残留，重抛供 guard 判定
+      if (isTransientError(error)) {
+        authInitTransient.value = true
+        pendingRetryRoute.value = null // 目标路由由 guard 侧存 to.fullPath（store 拿不到 to）
+        throw error
+      }
+      // 终态：内层（verifyCookieSession/restoreBearerSession）已经 handleAuthFailure 登出，
+      // 此处仅兜底未覆盖路径；置 true 使守卫不再重复初始化
+      handleAuthFailure(error, '初始化认证状态失败')
+      authInitialized.value = true
+      return false
+    }
   }
 
   /**
@@ -307,9 +394,13 @@ export const useAuthStore = defineStore('AuthUser', () => {
         isLoggedIn.value = true
         void loadMyPermissions()
       }
-    } catch {
-      silentLogout()
-      throw new Error('获取用户信息失败')
+    } catch (error) {
+      // [P1/A-2] 红线1：登出唯一出口 handleAuthFailure（瞬时保留会话）；红线2：
+      // 复用**原 error 对象**（WeakSet 同引用去重要求），仅变异 message——
+      // 不得 new Error，否则身份断裂使 guard 侧去重失效（双次 silentLogout）
+      handleAuthFailure(error, '获取用户信息失败')
+      if (error instanceof Error) error.message = '获取用户信息失败'
+      throw error
     }
   }
 
@@ -353,12 +444,16 @@ export const useAuthStore = defineStore('AuthUser', () => {
     dataScope,
     permissionsLoaded,
     authInitialized,
+    authInitTransient,
+    pendingRetryRoute,
 
     // 操作方法
     login,
     logout,
+    changePassword,
     silentLogout,
     initAuthState,
+    handleAuthFailure,
     updateAuthInfo,
     getAuthInfo,
     loadMyPermissions,

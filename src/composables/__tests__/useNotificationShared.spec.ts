@@ -27,6 +27,8 @@ vi.mock('@/api/notification', () => ({
   notificationAPI: {
     getNotifications: vi.fn().mockResolvedValue([]),
     getUnreadCount: vi.fn().mockResolvedValue({ count: 0 }),
+    // [P2/B-1] markAsRead 改 REST 为准：mock 完整性（本 spec 聚焦连接单例，防御性补齐）
+    markRead: vi.fn().mockResolvedValue(null),
     markAllRead: vi.fn().mockResolvedValue({ marked_count: 0 }),
   },
 }))

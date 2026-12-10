@@ -11,6 +11,9 @@
 
 /** [M-33] 本地时区日期拼接收敛至 Format.ts 单一事实源（原 toLocalISODate 已删除） */
 import { toLocalDateString } from '@/utils/Format'
+// [P5/F-1] Excel 序列号转换收编 excelDate.ts 单一真源（原本地 excelSerialToDate 删除，
+// DR-1：与 Format.parseExcelDate 数字分支共用同一实现，消解双实现锚点分叉）
+import { excelSerialToDateString } from '@/utils/excelDate'
 import { IMPORT_MAX_FILE_BYTES } from '@/constants/import'
 
 /** A3/MA-03 闸门选项：maxRows 缺省不传 = 现状（不启行数闸）；maxBytes 缺省 10MB */
@@ -84,23 +87,15 @@ export async function readExcelFile<T extends object>(
         /** 判断是否为日期/时间列头 */
         const isDateColumnHeader = (header: string): boolean => /日期|时间|date|time/i.test(header)
 
-        /** 将 Excel 日期序列号转换为 YYYY-MM-DD（超出合理范围或非法则原样返回） */
-        const excelSerialToDate = (value: number): string => {
-          if (!(value > 1 && value < 2958466)) return String(value)
-          const excelEpoch = new Date(Date.UTC(1899, 11, 30))
-          const dateValue = new Date(excelEpoch.getTime() + value * 24 * 60 * 60 * 1000)
-          if (isNaN(dateValue.getTime())) return String(value)
-          const y = dateValue.getUTCFullYear()
-          const m = String(dateValue.getUTCMonth() + 1).padStart(2, '0')
-          const d = String(dateValue.getUTCDate()).padStart(2, '0')
-          return `${y}-${m}-${d}`
-        }
+        // [P5/F-1] 原本地 excelSerialToDate 删除，日期列数字归一走 excelDate.ts 单一真源
+        // （越界/小于 1 由 util 返回 String(serial)，行为与原守卫 `!(value > 1 && value < 2958466)`
+        // 等价；serial 1 由原透传 '1' 改为 1900-01-01——本次修复目标，见 excelDate.ts 文档）
 
         /** 归一单元格值：Date → ISO；日期列数字 → YYYY-MM-DD；其余非空 → String().trim() */
         const normalizeCellValue = (rawValue: unknown, header: string): unknown => {
           if (rawValue instanceof Date) return toLocalDateString(rawValue)
           if (typeof rawValue === 'number') {
-            return isDateColumnHeader(header) ? excelSerialToDate(rawValue) : rawValue
+            return isDateColumnHeader(header) ? excelSerialToDateString(rawValue) : rawValue
           }
           if (rawValue !== null && rawValue !== undefined) return String(rawValue).trim()
           return rawValue

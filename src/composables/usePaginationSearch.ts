@@ -41,6 +41,9 @@ export interface PaginationSearchConfig<T> {
           total_pages?: number
           next?: string | null
           previous?: string | null
+          /** [P4/D-3] stale 透传：底层 store 判定响应过期（返回 undefined）时置 true，
+           * 消费方跳过 total/list 写回，保留现有数据（与 usePagedList.skipWrite 同契约） */
+          skipWrite?: boolean
         }
       | undefined
     >
@@ -101,7 +104,9 @@ export function usePaginationSearch<T>(config: PaginationSearchConfig<T>) {
       loading.value = true
       error.value = null
       const response = await store.getList({ page, page_size })
-      if (response && typeof response === 'object' && 'count' in response) {
+      // [P4/D-3] stale 透传：response 为 undefined 或 skipWrite=true 时跳过 total 写回，
+      // 保留现有 pagination.total（避免「过期响应 → count 取共享 total → 空列表配非零总数」）
+      if (response && !response.skipWrite && typeof response === 'object' && 'count' in response) {
         updateTotal(response.count)
       }
     } catch (err) {

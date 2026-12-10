@@ -69,9 +69,9 @@
           <CommonList
             :data="slotProps.data"
             :loading="slotProps.loading"
-            v-model:current-page="slotProps.currentPage"
-            v-model:page-size="slotProps.pageSize"
-            v-model:search="slotProps.search"
+            :current-page="slotProps.currentPage"
+            :page-size="slotProps.pageSize"
+            :search="slotProps.search"
             :total="slotProps.total"
             :columns="columns"
             :detail-route-name="'BasicAssetDetails'"
@@ -163,6 +163,7 @@ import { useGroupedAssetSession, type GroupedPageSnapshot } from '@/stores/group
 import { logError } from '@/utils/logger'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { readReactive } from '@/utils/reactiveAccess'
+import { ASSET_CONTENT_CHILD_ROUTE_NAMES } from '@/router/routes-main-core'
 import { useServerExcelExport } from '@/composables/useServerExcelExport'
 import { useEntityBatchDelete } from '@/composables/useEntityBatchDelete'
 import { useAssetDetailHandoff } from '@/composables/useAssetDetailHandoff'
@@ -383,8 +384,13 @@ const handleDeleteGroup = (row: AssetGroupSummary) => runGroupDelete([row])
 watch(
   () => route.matched,
   (matched) => {
-    const hasParentRoute = matched.some((item) => item.name === 'AssetContentDetails')
-    isChildRouteActive.value = hasParentRoute && matched.length > 3
+    // [P3/C-3] 名字白名单判定（routes-main-core 单一真源）替代旧 `matched.length > 3`
+    // 魔法值：路由层级增删不再破坏判定；AssetGroupedContent 为 AssetDetails 直接子记录，
+    // 不在孙级名单内，分组分支自身永不触发本判定（与旧行为一致）
+    isChildRouteActive.value = matched.some(
+      (item) =>
+        typeof item.name === 'string' && ASSET_CONTENT_CHILD_ROUTE_NAMES.includes(item.name),
+    )
   },
   { immediate: true },
 )

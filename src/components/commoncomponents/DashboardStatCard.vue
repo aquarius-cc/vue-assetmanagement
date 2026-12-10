@@ -40,12 +40,15 @@
 
 <script lang="ts" setup>
 import { Refresh } from '@element-plus/icons-vue'
+import type { Component } from 'vue'
 // [C5/M-13] StatItem 已迁 @/types/dashboard（唯一源）
 import type { StatItem } from '@/types/dashboard'
 
 defineProps<{
   title: string
-  icon: string
+  /** [P4/E-1] 图标组件（原 string 经 <component :is> 渲染为未知元素——EP 图标未全局注册，
+   *  改由调用方显式 import 组件传入，与全仓既有范式一致） */
+  icon: Component
   stats?: StatItem[]
   refreshable?: boolean
   loading?: boolean

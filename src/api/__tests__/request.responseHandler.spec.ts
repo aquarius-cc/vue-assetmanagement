@@ -98,6 +98,8 @@ type MockConfig = {
   _retryCount?: number
   headers?: Record<string, string>
   responseType?: string
+  silentErrors?: number[]
+  silentNetworkErrors?: boolean
 }
 
 type MockError = Error & {
@@ -258,6 +260,39 @@ describe('request responseHandler', () => {
       const error = makeHttpError(404, { detail: 'missing' })
       await expect(handlers.resErr?.(error)).rejects.toBe(error)
       expect(vi.mocked(ElMessage.error)).toHaveBeenCalledWith('请求的资源不存在或您无权访问')
+    })
+
+    it('silentErrors 命中状态码时静默 reject，不弹全局 toast', async () => {
+      const error = makeHttpError(405, {}, '/auth/login/')
+      error.config.silentErrors = [405, 429]
+
+      await expect(handlers.resErr?.(error)).rejects.toBe(error)
+      expect(vi.mocked(ElMessage.error)).not.toHaveBeenCalled()
+    })
+
+    it('silentErrors 未命中时仍按原逻辑提示', async () => {
+      const error = makeHttpError(500, { detail: 'boom' })
+      error.config.silentErrors = [405, 429]
+
+      await expect(handlers.resErr?.(error)).rejects.toBe(error)
+      expect(vi.mocked(ElMessage.error)).toHaveBeenCalledWith('服务器内部错误，请稍后重试')
+    })
+
+    it('silentNetworkErrors 且存在 request 时静默 reject 网络错误', async () => {
+      const error = makeNetworkError()
+      error.config.silentNetworkErrors = true
+
+      await expect(handlers.resErr?.(error)).rejects.toBe(error)
+      expect(vi.mocked(ElMessage.error)).not.toHaveBeenCalled()
+    })
+
+    it('silentNetworkErrors 但无 request 的配置错误仍提示', async () => {
+      const error = new Error('bad config') as MockError
+      error.isAxiosError = true
+      error.config = { method: 'get', headers: {}, silentNetworkErrors: true }
+
+      await expect(handlers.resErr?.(error)).rejects.toBe(error)
+      expect(vi.mocked(ElMessage.error)).toHaveBeenCalledWith('请求配置错误: bad config')
     })
 
     it('[M-12] 500 不直出后端原文，改固定文案', async () => {

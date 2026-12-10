@@ -31,13 +31,14 @@
 
 import axios, {
   type AxiosInstance,
+  type AxiosRequestConfig,
   type InternalAxiosRequestConfig,
   type AxiosResponse,
 } from 'axios'
 import { isAxiosError } from 'axios'
 import { reactive } from 'vue'
 import { ElMessage } from 'element-plus'
-import { MemoryCache } from '@/api/cache'
+import { MemoryCache, namespaceOf } from '@/api/cache'
 import { decodeToken, clearAllAuthTokens } from '@/utils/tokenObfuscator'
 import { generateTraceId } from '@/utils/traceId'
 import { BASE_URL, TIMEOUT, MAX_REFRESH_RETRY_COUNT, EXPORT_TIMEOUT } from '@/api/config'
@@ -48,9 +49,16 @@ import { sanitizeRedirect } from '@/utils/redirect'
 import { getCsrfToken } from '@/utils/csrf'
 import { logError, logWarn, syncTraceId } from '@/utils/logger'
 import { resolveDownloadFilename } from '@/utils/fileDownload'
+import { formatFieldErrors } from '@/utils/errorHandler'
 
-// ---------- 扩展 Axios 类型，添加自定义属性 _retry ----------
+// ---------- 扩展 Axios 类型，添加自定义属性 ----------
 declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** 命中这些状态码时跳过全局错误 toast（仍 reject）；供诊断类探测静默使用 */
+    silentErrors?: number[]
+    /** 无 HTTP 状态且有 request 的网络层错误时跳过全局 toast（仍 reject） */
+    silentNetworkErrors?: boolean
+  }
   interface InternalAxiosRequestConfig {
     /** 标记是否已尝试刷新 token，防止无限循环 */
     _retry?: boolean
@@ -79,6 +87,10 @@ interface RequestOptions {
   useCache?: boolean
   /** 缓存有效期（毫秒），默认 5 分钟 */
   cacheTTL?: number
+  /** 命中这些状态码时跳过全局错误 toast（仍 reject）；供诊断类探测静默使用 */
+  silentErrors?: number[]
+  /** 无 HTTP 状态且有 request 的网络层错误时跳过全局 toast（仍 reject） */
+  silentNetworkErrors?: boolean
 }
 
 // ======================== 常量 ========================
@@ -241,36 +253,12 @@ async function handleUnauthorized(error: unknown): Promise<unknown> {
 
 // ======================== 统一错误提示 ========================
 
-// [P1-4] 下列 3 个内部助手为 pickErrorMessage 原逻辑原样下沉，未改任何判断/返回。
+// [P1-4] 下列 1 个内部助手为 pickErrorMessage 原逻辑原样下沉，未改任何判断/返回。
+// 字段级格式化（flattenFieldMsgs/formatFieldErrors）已迁至 utils/errorHandler（DR-4）。
 
 /** 从错误响应体提取顶层 msg 字段（detail/message/error 链） */
 const extractTopLevelMsg = (obj: Record<string, unknown> | null): unknown =>
   obj?.detail ?? obj?.message ?? obj?.error
-
-/** 嵌套错误值递归展开为 `路径: 首条消息`（DRF 3.18 起 many=True 错误为 index-keyed dict，BF-159） */
-const flattenFieldMsgs = (key: string, value: unknown, out: string[]): void => {
-  if (Array.isArray(value)) {
-    out.push(`${key}: ${String(value[0])}`)
-    return
-  }
-  if (value !== null && typeof value === 'object') {
-    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
-      flattenFieldMsgs(`${key}.${childKey}`, childValue, out)
-    }
-    return
-  }
-  out.push(`${key}: ${String(value)}`)
-}
-
-/** 字段级错误格式化：data 键下 `{field: msgs}` → `field: text | field2: text2` */
-const formatFieldErrors = (fieldErrors: unknown): string | null => {
-  if (!fieldErrors || typeof fieldErrors !== 'object' || Array.isArray(fieldErrors)) return null
-  const entries = Object.entries(fieldErrors as Record<string, unknown>)
-  if (entries.length === 0) return null
-  const parts: string[] = []
-  for (const [field, msgs] of entries) flattenFieldMsgs(field, msgs, parts)
-  return parts.length > 0 ? parts.join(' | ') : null
-}
 
 function pickErrorMessage(data: unknown): string {
   const obj = data as Record<string, unknown> | null
@@ -467,6 +455,17 @@ api.interceptors.response.use(
       return handleUnauthorized(error)
     }
 
+    // 静默标志：诊断类探测消耗的预期错误码 / 网络层错误不弹全局 toast（仍 reject 给调用方判定）
+    // status 为 number | undefined，必须先 typeof 收窄；网络静默限定 error.request 存在，
+    // 避免把「请求配置错误」也吞掉（此类无 request，应继续提示）
+    const silentStatus =
+      typeof status === 'number' && (error.config?.silentErrors?.includes(status) ?? false)
+    const isNetworkFailure = status === undefined && Boolean(error.request)
+    const silentNetwork = isNetworkFailure && error.config?.silentNetworkErrors === true
+    if (silentStatus || silentNetwork) {
+      return Promise.reject(error)
+    }
+
     notifyApiError(status, await readBlobErrorData(error), error)
     return Promise.reject(error)
   },
@@ -508,15 +507,27 @@ function readCache<T>(cacheKey: string): ApiResponse<T> | undefined {
   return cache.get(cacheKey) as ApiResponse<T> | undefined
 }
 
-/** 写入缓存：[M-13] 经代际守卫，失效期间的在途响应不得回填；cacheTTL 缺省时使用默认 300_000 */
+/**
+ * 写入缓存：[M-13] 经代际守卫，失效期间的在途响应不得回填；cacheTTL 缺省时使用默认 300_000。
+ * [P1/A-4] namespace 必填透传：setIfFresh 按 getGeneration(namespace) 比对，
+ * 仅同 namespace 失效（clearByPattern 命中所属 namespace / 登出 clear 全废）才拒回填。
+ */
 function writeCache<T>(
   cacheKey: string,
   data: ApiResponse<T>,
-  requestEpoch: number,
+  requestGeneration: number,
   requestStartedAt: number,
+  namespace: string,
   cacheTTL?: number,
 ): boolean {
-  return cache.setIfFresh(cacheKey, data, requestEpoch, requestStartedAt, cacheTTL ?? 300_000)
+  return cache.setIfFresh(
+    cacheKey,
+    data,
+    requestGeneration,
+    requestStartedAt,
+    namespace,
+    cacheTTL ?? 300_000,
+  )
 }
 
 /**
@@ -603,18 +614,26 @@ export async function get<T>(
   }
 
   // [M-13] 代际快照与发起时刻必须在 await 之前取
-  const requestEpoch = cache.getEpoch()
+  // [P1/A-4] 快照改按命名空间取：getGeneration(namespaceOf(url))——仅同 namespace
+  // 失效拒回填，其他资源的写请求不再误废本资源在途 GET（修命中率接近 0 问题）
+  const namespace = namespaceOf(url)
+  const requestEpoch = cache.getGeneration(namespace)
   const requestStartedAt = Date.now()
 
   try {
-    const response = await api.get<ApiResponse<T>>(url, { params: paramsObj })
+    // 静默标志按需拼入 config：未传时不产生多余键，避免影响既有 toHaveBeenCalledWith 精确断言
+    const requestConfig: AxiosRequestConfig = { params: paramsObj }
+    if (options?.silentErrors) requestConfig.silentErrors = options.silentErrors
+    if (options?.silentNetworkErrors) requestConfig.silentNetworkErrors = true
+    const response = await api.get<ApiResponse<T>>(url, requestConfig)
     const data = response.data
 
     // [M-29] 仅 code===0 的成功响应入缓存：业务失败体（200 + code!==0）入缓存后，
     // 后续 useCache 调用直接命中错误数据，绕过重试与错误提示
     // [M-13] 再叠代际守卫：在途期间发生过失效的旧响应放弃回填
+    // [P1/A-4] 快照时捕获的 namespace 透传（与快照同一次 namespaceOf 计算，DR-1）
     if (useCache && data.code === 0)
-      writeCache(cacheKey, data, requestEpoch, requestStartedAt, options?.cacheTTL)
+      writeCache(cacheKey, data, requestEpoch, requestStartedAt, namespace, options?.cacheTTL)
     // [M-RC-12] 真实网络响应成功（含业务失败体）：网络已通、数据为最新，清同 URL 降级位
     degradedCacheKeys.delete(cacheKey)
     return data
@@ -634,8 +653,23 @@ export async function post<T>(url: string, data?: unknown): Promise<ApiResponse<
   return response.data
 }
 
-export async function put<T>(url: string, data?: unknown): Promise<ApiResponse<T>> {
-  const response = await api.put<ApiResponse<T>>(url, data)
+/** PUT 静默选项（DR-1：复用 RequestOptions 字段，不另造同形接口） */
+export type PutOptions = Pick<RequestOptions, 'silentErrors' | 'silentNetworkErrors'>
+
+export async function put<T>(
+  url: string,
+  data?: unknown,
+  options?: PutOptions,
+): Promise<ApiResponse<T>> {
+  // 无 options 时保持原两参调用，避免破坏既有 toHaveBeenCalledWith 精确断言
+  if (!options) {
+    const response = await api.put<ApiResponse<T>>(url, data)
+    return response.data
+  }
+  const requestConfig: AxiosRequestConfig = {}
+  if (options.silentErrors) requestConfig.silentErrors = options.silentErrors
+  if (options.silentNetworkErrors) requestConfig.silentNetworkErrors = true
+  const response = await api.put<ApiResponse<T>>(url, data, requestConfig)
   return response.data
 }
 

@@ -124,7 +124,10 @@ describe('AssetLogsView', () => {
 
     expect(wrapper.text()).toContain('DEMO-A038')
     expect(wrapper.text()).toContain('笔记本')
-    expect(wrapper.text()).toContain('暂无状态日志记录')
+    // [P4/E-4] 契约变化：时间线接口失败 → 独立错误态（带重试），不再与「无日志」空态混同
+    // （审计场景误导修复）；CT-4 屏障不变——资产信息不因时间线失败被连坐丢弃
+    expect(wrapper.text()).toContain('状态日志加载失败')
+    expect(wrapper.find('.el-empty').exists()).toBe(false)
     expect(elMessageError).not.toHaveBeenCalled()
   })
 

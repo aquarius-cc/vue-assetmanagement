@@ -18,7 +18,6 @@ import { useAppStore } from '@/stores/app'
 import { useGroupedAssetSession } from '@/stores/groupedAssetSession'
 import { ElMessage } from 'element-plus'
 import { ROLE_CODES, ROLE_HIERARCHY } from '@/constants/roles'
-import { logError } from '@/utils/logger'
 import { decodeJWTPayload } from '@/utils/decodeJwt'
 import { refreshAccessToken } from '@/utils/tokenRefresh'
 import { detectAuthChannel } from '@/utils/device'
@@ -140,8 +139,18 @@ export const setupAuthGuard = (router: Router) => {
     return true
   }
 
-  /** 已登录分支：确保用户信息与权限已加载，再做 RBAC 检查 */
-  const handleAuthenticated = async (to: RouteLocationNormalized): Promise<string | true> => {
+  /**
+   * 已登录分支：确保用户信息与权限已加载，再做 RBAC 检查
+   *
+   * [P1/A-2] 失败分级（红线1：登出唯一出口 auth.ts::handleAuthFailure，本函数
+   * 不再自行 silentLogout）：
+   *   - 瞬时（网络/429/5xx）：保留会话，存 pendingRetryRoute 后取消导航（false），
+   *     App.vue 横幅兜底重试；
+   *   - 终态：handleAuthFailure 已登出，回落 /login。
+   */
+  const handleAuthenticated = async (
+    to: RouteLocationNormalized,
+  ): Promise<string | true | false> => {
     const authStore = useAuthStore()
     try {
       if (!authStore.authInfo) {
@@ -164,28 +173,33 @@ export const setupAuthGuard = (router: Router) => {
       }
       return true
     } catch (error) {
-      logError('router/guards', 'Token验证失败', error)
-      authStore.silentLogout()
+      const transient = authStore.handleAuthFailure(error, '路由守卫认证失败')
+      if (transient) {
+        authStore.pendingRetryRoute = to.fullPath
+        authStore.authInitTransient = true
+        return false // 取消导航：停留当前页/首屏由横幅兜底
+      }
       ElMessage.error('登录已过期，请重新登录')
-      return '/login'
+      return '/login' // 终态：handleAuthFailure 已登出，不重复
     }
   }
 
   /**
    * [M-29] access 过期时先经单飞刷新续期（refreshAccessToken 与请求层 401 刷新链
    * 同源、并发安全，DR-1），避免带病放行后首个请求才 401。
-   * @returns true = 可继续已登录流程；false = 刷新失败（会话真失效，已静默登出）
+   * [P1/A-2] 失败分级（红线1：不再自行 silentLogout，登出唯一出口 handleAuthFailure）：
+   * @returns true = 可继续已登录流程；'transient' = 瞬时故障（保留会话，取消导航+横幅）；
+   *          false = 会话真失效（终态，已登出）
    */
-  const ensureFreshAccess = async (): Promise<boolean> => {
+  const ensureFreshAccess = async (): Promise<boolean | 'transient'> => {
     const authStore = useAuthStore()
     if (!isAccessExpired(authStore.access_token)) return true
     try {
       authStore.access_token = await refreshAccessToken(detectAuthChannel())
       return true
     } catch (error) {
-      logError('router/guards', 'Token 过期刷新失败', error)
-      authStore.silentLogout()
-      return false
+      const transient = authStore.handleAuthFailure(error, 'Token 过期刷新失败')
+      return transient ? 'transient' : false
     }
   }
 
@@ -207,6 +221,8 @@ export const setupAuthGuard = (router: Router) => {
       // 初始化用户状态（通道感知）：
       //   bearer 通道从加密 localStorage 恢复
       //   cookie 通道经 refresh 端点验证会话并获取 access，再拉 profile
+      // [P1/A-2] initAuthState 瞬时重抛（原错误对象引用）由此最外层 catch 统一接住：
+      //   瞬时 → 存 pendingRetryRoute + 横幅 + 取消导航；终态 → 已登出，回落 /login
       if (!authStore.authInitialized) {
         await authStore.initAuthState()
       }
@@ -220,12 +236,33 @@ export const setupAuthGuard = (router: Router) => {
         return true
       }
 
-      if (authStore.isLoggedIn && authStore.access_token && (await ensureFreshAccess())) {
-        return await handleAuthenticated(to)
+      if (authStore.isLoggedIn) {
+        if (authStore.access_token) {
+          const freshness = await ensureFreshAccess()
+          if (freshness === 'transient') {
+            authStore.pendingRetryRoute = to.fullPath
+            authStore.authInitTransient = true
+            return false // 取消导航：保留会话，横幅兜底重试
+          }
+          if (!freshness) return handleUnauthenticated(to) // 终态已登出 → /login
+        }
+        const result = await handleAuthenticated(to)
+        if (result === false) return false // 瞬时已存 pendingRetryRoute，取消导航
+        return result
       }
       return handleUnauthenticated(to)
     } catch (error) {
-      logError('router/guards', '路由守卫错误', error)
+      // [P1/A-2] 红线1：唯一决策出口 handleAuthFailure——guards 三处边界一律只调它
+      // 取布尔返回值，不自行判瞬时/非瞬时、不自行登出。瞬时（无 response 的 AxiosError，
+      // 经 initAuthState/verifyCookieSession 重抛冒泡至此）→ 保留会话，存目标路由 + 横幅
+      // + 取消导航（首屏 F5 场景由 App.vue 横幅兜底，非白屏）；终态 → handleAuthFailure
+      // 已登出（WeakSet 同引用去重：内层已判定过的错误此处幂等，不重复登出/日志），回落 /login。
+      const transient = authStore.handleAuthFailure(error, '路由守卫错误')
+      if (transient) {
+        authStore.pendingRetryRoute = to.fullPath
+        authStore.authInitTransient = true
+        return false
+      }
       return '/login'
     }
   })

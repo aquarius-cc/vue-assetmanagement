@@ -110,6 +110,21 @@
           <!-- P1-8 通知铃铛 -->
           <NotificationBell class="notification-bell" />
 
+          <!-- 修改密码入口（折叠态仅图标） -->
+          <div
+            class="password-entry"
+            @click="changePasswordVisible = true"
+            @keydown.enter.prevent="changePasswordVisible = true"
+            @keydown.space.prevent="changePasswordVisible = true"
+            role="button"
+            tabindex="0"
+            aria-label="修改密码"
+            title="修改密码"
+          >
+            <el-icon><Lock /></el-icon>
+            <span v-if="!appStore.sidebarCollapsed" class="entry-text">修改密码</span>
+          </div>
+
           <!-- 折叠/展开按钮 -->
           <div
             class="collapse-toggle"
@@ -129,6 +144,7 @@
         </el-menu>
       </el-col>
     </el-row>
+    <ChangePasswordDialog v-model="changePasswordVisible" />
   </div>
 </template>
 <script lang="ts" setup>
@@ -143,6 +159,7 @@ import {
   ArrowRight,
   Document,
   Bell,
+  Lock,
 } from '@element-plus/icons-vue'
 import { useRouter, useRoute, onBeforeRouteUpdate } from 'vue-router'
 import { ref } from 'vue'
@@ -151,11 +168,13 @@ import { usePermission } from '@/composables/usePermission'
 import DarkModeToggle from '@/components/DarkModeToggle.vue'
 import NotificationBell from '@/components/commoncomponents/NotificationBell.vue'
 import AssetQuickScan from '@/components/commoncomponents/AssetQuickScan.vue'
+import ChangePasswordDialog from '@/components/commoncomponents/ChangePasswordDialog.vue'
 import { logError } from '@/utils/logger'
 
 const router = useRouter()
 const route = useRoute()
 const appStore = useAppStore()
+const changePasswordVisible = ref(false)
 // [R-3/M-RC-07] 菜单可见性须与路由守卫同口径（纯角色层级 ≥ asset_admin）：
 // 不用细粒度权限码（如 asset:create 的 hasPermission 判定）——其对非 admin
 // 读 authStore.permissions，权限点表未种子化时会误隐藏菜单，与
@@ -271,6 +290,34 @@ const handleSelect = (path: string) => {
 
   &:hover {
     transform: translateY(-1px);
+  }
+}
+
+// 修改密码入口样式（与折叠按钮同区、同交互）
+.password-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  margin: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  color: var(--text-secondary);
+  transition: all 0.3s ease;
+
+  &:hover {
+    background-color: var(--opacity-primary-light);
+    color: var(--color-primary);
+  }
+
+  .el-icon {
+    font-size: 16px;
+  }
+
+  .entry-text {
+    font-size: 14px;
+    white-space: nowrap;
   }
 }
 

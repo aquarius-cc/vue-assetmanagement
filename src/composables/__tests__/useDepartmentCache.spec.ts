@@ -137,4 +137,20 @@ describe('useDepartmentCache', () => {
     expect(cache['EMP002']).toEqual(mockDept)
     expect(userAPI.getEmployeeDepartment).toHaveBeenCalledTimes(2)
   })
+
+  // [P4/E-9] 负缓存防御：200+data:null 不写缓存 → 下次 prefetch 重取（非永久负缓存）
+  it('should not write null response to cache and re-fetch on next prefetch', async () => {
+    const { userAPI } = await import('@/api/user')
+    const { prefetch, cache } = useDepartmentCache()
+
+    ;(userAPI.getEmployeeDepartment as any).mockResolvedValue(null) // 200 但 data 为 null
+    await prefetch(['EMP001'])
+    expect(cache['EMP001']).toBeUndefined() // 未写入负缓存（写入守卫拦截）
+
+    const validDept = { department_code: 'IT', department_name: 'IT部门' }
+    ;(userAPI.getEmployeeDepartment as any).mockResolvedValue(validDept)
+    await prefetch(['EMP001']) // EMP001 仍视为 missing（!cache[jc]）→ 重取
+    expect(cache['EMP001']).toEqual(validDept)
+    expect(userAPI.getEmployeeDepartment).toHaveBeenCalledTimes(2)
+  })
 })

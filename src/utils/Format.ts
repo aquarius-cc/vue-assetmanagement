@@ -37,6 +37,8 @@ import { EmployeeStatus } from '@/types/user'
 import type { ExcelEmployeeData, ValidatedEmployeeData } from '@/types/user'
 import type { ExcelDepartmentData, ValidatedDepartmentData } from '@/types/department'
 import { logWarn } from '@/utils/logger'
+// [P5/F-1] Excel 序列号转换单一真源（parseExcelDate 数字分支消费，DR-1）
+import { excelSerialToDateString } from '@/utils/excelDate'
 import {
   ASSET_STATUS_MAP,
   getAssetStatusText as getAssetStatusTextFromStatusMapping,
@@ -417,9 +419,11 @@ const outassetTypeMapping: Record<string, string> = {
   reissue: '重新发放',
 }
 // 解析Excel中的日期数据，转换为后端需要的格式 (YYYY-MM-DD)
-// 确保始终返回字符串，不会返回null
-const parseExcelDate = (dateStr: string): string | null => {
-  // if (!dateStr) return null
+// [P5/F-1] 多格式解析器：YYYY-MM-DD / MM-DD-YYYY / DD/MM/YYYY / ISO / Excel 序列号。
+// 仅「数字序列号」分支收编 excelDate.ts 单一真源（原 new Date(1900,0,n-1) 有 1900 闰年
+// 偏差：serial 1 → 1899-12-31 错一天）；其余格式分支保持原样。返回类型 string|null → string
+// （两处 return null 早为注释，实际恒返 ''）。
+const parseExcelDate = (dateStr: string): string => {
   if (!dateStr) {
     // 返回一个默认日期或空字符串，具体取决于后端API的要求
     // 如果后端允许空日期，可以返回空字符串；否则返回一个默认日期
@@ -430,6 +434,13 @@ const parseExcelDate = (dateStr: string): string | null => {
   const dateRegex = /^\d{4}-\d{2}-\d{2}$/
   if (dateRegex.test(dateStr)) {
     return dateStr
+  }
+
+  // [P5/F-1] Excel 序列号（纯数字）→ 单一真源转换，早返回（跳过末尾 toLocalDateString：
+  // excelSerialToDateString 已按 UTC 日历日拼接，无时刻语义，不走业务时区）。
+  // 守卫 >=1：serial 1（1900-01-01）纳入转换（原 >1 致 serial 1 落入 ISO 分支解析失败返 ''）
+  if (/^\d+$/.test(dateStr) && parseInt(dateStr, 10) >= 1) {
+    return excelSerialToDateString(parseInt(dateStr, 10))
   }
 
   // 尝试解析各种可能的日期格式
@@ -448,12 +459,6 @@ const parseExcelDate = (dateStr: string): string | null => {
       }
     }
   }
-  // 尝试解析Excel序列号日期(数字形式)
-  else if (/^\d+$/.test(dateStr) && parseInt(dateStr) > 1) {
-    // Excel日期是从1900年1月1日开始计算的天数
-    const excelDate = new Date(1900, 0, parseInt(dateStr) - 1)
-    date = excelDate
-  }
   // 尝试解析带有时区的ISO格式或其他常见格式
   else {
     date = new Date(dateStr)
@@ -462,11 +467,9 @@ const parseExcelDate = (dateStr: string): string | null => {
   // 验证日期是否有效
   if (date && !isNaN(date.getTime())) {
     // [M-33] 转换为YYYY-MM-DD 格式（收敢单源）
-    // [M-15] Excel 日期序列号按本地日历解析（new Date(1900, 0, n) 无时刻语义），不走业务时区
     return toLocalDateString(date)
   }
 
-  // return null
   // 如果日期无效，返回空字符串
   return ''
 }

@@ -21,6 +21,7 @@
           :auto-upload="false"
           :on-change="handleUploadChange"
           :limit="1"
+          :on-exceed="warnSingleFileExceeded"
           accept=".xlsx,.xls"
           :file-list="fileList"
           class="upload-section"
@@ -105,6 +106,7 @@ import { useBatchImport } from '@/composables/useBatchImport'
 import {
   validationTagType,
   validationTagText,
+  warnSingleFileExceeded,
   type HeaderExample,
   type ExampleColumn,
 } from '@/utils/batchImportHelpers'

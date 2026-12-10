@@ -61,6 +61,8 @@ export const userAPI = {
   getFuzzySearch: (params: {
     keyword: string
     department_code?: string
+    /** [P4/D-1] 员工状态筛选（employee_view.py _filtered_employee_queryset 声明式消费） */
+    employee_status?: string
     page?: number
     page_size?: number
   }): Promise<EmployeeListResponse> => {

@@ -30,4 +30,12 @@ describe('AsideMenu', () => {
     const wrapper = mount(AsideMenu, { shallow: true })
     expect(wrapper.html()).not.toBe('')
   })
+
+  it('点击修改密码入口打开弹窗', async () => {
+    const wrapper = mount(AsideMenu, { shallow: true })
+    await wrapper.find('.password-entry').trigger('click')
+    const dialog = wrapper.findComponent({ name: 'ChangePasswordDialog' })
+    expect(dialog.exists()).toBe(true)
+    expect(dialog.props('modelValue')).toBe(true)
+  })
 })

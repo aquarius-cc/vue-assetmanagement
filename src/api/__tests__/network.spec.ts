@@ -1,112 +1,69 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { mockRequest } = vi.hoisted(() => ({
-  mockRequest: {
-    get: vi.fn().mockResolvedValue({ code: 0, data: {}, message: '' }),
-    post: vi.fn().mockResolvedValue({ code: 0, data: {}, message: '' }),
-    put: vi.fn().mockResolvedValue({ code: 0, data: {}, message: '' }),
-    patch: vi.fn().mockResolvedValue({ code: 0, data: {}, message: '' }),
-    delete: vi.fn().mockResolvedValue({ code: 0, data: {}, message: '' }),
-  },
-}))
+const mockGet = vi.hoisted(() => vi.fn())
 
-vi.mock('@/api/index', () => ({
-  request: mockRequest,
-  unwrapResponse: vi.fn(async (p: Promise<{ code: number; data: unknown }>) => {
-    const res = await p
-    return res.data
-  }),
-}))
-
-vi.mock('axios', () => ({
-  isAxiosError: vi.fn((err: unknown) => {
-    return err instanceof Error && 'isAxiosError' in err
-  }),
-}))
+vi.mock('@/api/request', () => ({ get: mockGet }))
 
 import { networkAPI } from '@/api/network'
-import { TIMEOUT } from '@/api/config'
 
-describe('networkAPI', () => {
+const SILENT_OPTIONS = { silentErrors: [405, 429], silentNetworkErrors: true }
+
+function httpError(status: number): Error & { response: { status: number } } {
+  return Object.assign(new Error(`Request failed with status code ${status}`), {
+    response: { status },
+  })
+}
+
+describe('networkAPI.diagnose', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
-    vi.stubGlobal('fetch', vi.fn())
-    vi.stubEnv('VITE_SERVER_URL', 'http://localhost:8000')
+    mockGet.mockReset()
   })
 
-  afterEach(() => {
-    vi.unstubAllGlobals()
-    vi.unstubAllEnvs()
+  it('2xx 返回 ok，且只探测一次登录端点并携带静默标志', async () => {
+    mockGet.mockResolvedValueOnce({ code: 0, data: {}, message: '' })
+
+    await expect(networkAPI.diagnose()).resolves.toEqual({ kind: 'ok' })
+
+    expect(mockGet).toHaveBeenCalledTimes(1)
+    expect(mockGet).toHaveBeenCalledWith('/auth/login/', undefined, SILENT_OPTIONS)
   })
 
-  it('testConnection returns success when GET / succeeds', async () => {
-    mockRequest.get.mockResolvedValueOnce({ data: 'ok' })
-    const result = await networkAPI.testConnection()
-    expect(result.status).toBe('success')
-    expect(mockRequest.get).toHaveBeenCalledWith('/')
+  it('405 表示端点存在，映射为 ok', async () => {
+    mockGet.mockRejectedValueOnce(httpError(405))
+
+    await expect(networkAPI.diagnose()).resolves.toEqual({ status: 405, kind: 'ok' })
+    expect(mockGet).toHaveBeenCalledWith('/auth/login/', undefined, SILENT_OPTIONS)
   })
 
-  it('testConnection returns error when GET / fails with ERR_NETWORK', async () => {
-    const error = Object.assign(new Error('Network Error'), {
-      isAxiosError: true,
-      code: 'ERR_NETWORK',
-      response: undefined,
-    })
-    mockRequest.get.mockRejectedValueOnce(error)
-    const result = await networkAPI.testConnection()
-    expect(result.status).toBe('error')
+  it('429 表示限流命中，映射为 throttled', async () => {
+    mockGet.mockRejectedValueOnce(httpError(429))
+
+    await expect(networkAPI.diagnose()).resolves.toEqual({ status: 429, kind: 'throttled' })
   })
 
-  it('testConnection returns success when server responds with error status', async () => {
-    const error = Object.assign(new Error('Request failed'), {
-      isAxiosError: true,
-      response: { status: 500 },
-    })
-    mockRequest.get.mockRejectedValueOnce(error)
-    const result = await networkAPI.testConnection()
-    expect(result.status).toBe('success')
+  it('404 表示路由未匹配，映射为 route-missing', async () => {
+    mockGet.mockRejectedValueOnce(httpError(404))
+
+    await expect(networkAPI.diagnose()).resolves.toEqual({ status: 404, kind: 'route-missing' })
   })
 
-  it('testLoginAPI calls fetch with OPTIONS method when SERVER_URL is set', async () => {
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      headers: new Headers({ 'content-type': 'application/json' }),
-    })
-    vi.stubGlobal('fetch', mockFetch)
-    const result = await networkAPI.testLoginAPI()
-    expect(result.status).toBe('success')
-    expect(mockFetch).toHaveBeenCalled()
+  it.each([500, 503, 418])('HTTP %i 映射为 server-error', async (status) => {
+    mockGet.mockRejectedValueOnce(httpError(status))
+
+    await expect(networkAPI.diagnose()).resolves.toEqual({ status, kind: 'server-error' })
   })
 
-  it('testLoginAPI 预检传入 AbortSignal 且超时对齐 TIMEOUT 配置（AR-3/AR-4）', async () => {
-    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout')
-    const mockFetch = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      headers: new Headers({ 'content-type': 'application/json' }),
-    })
-    vi.stubGlobal('fetch', mockFetch)
-    const result = await networkAPI.testLoginAPI()
-    expect(result.status).toBe('success')
-    expect(timeoutSpy).toHaveBeenCalledWith(TIMEOUT)
-    timeoutSpy.mockRestore()
+  it('无状态码的网络层失败映射为 unreachable', async () => {
+    mockGet.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { request: {} }))
+
+    await expect(networkAPI.diagnose()).resolves.toEqual({ kind: 'unreachable' })
   })
 
-  it('testLoginAPI returns error when fetch fails', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network error')))
-    const result = await networkAPI.testLoginAPI()
-    expect(result.status).toBe('error')
-  })
+  it('response.status 非数字时按 unreachable 处理', async () => {
+    mockGet.mockRejectedValueOnce(
+      Object.assign(new Error('malformed response'), { response: { status: '405' } }),
+    )
 
-  it('testLoginAPI returns skipped when SERVER_URL is empty', async () => {
-    vi.stubEnv('VITE_SERVER_URL', '')
-    const mockFetch = vi.fn()
-    vi.stubGlobal('fetch', mockFetch)
-    const result = await networkAPI.testLoginAPI()
-    expect(result.status).toBe('skipped')
-    expect(mockFetch).not.toHaveBeenCalled()
+    await expect(networkAPI.diagnose()).resolves.toEqual({ kind: 'unreachable' })
   })
 })

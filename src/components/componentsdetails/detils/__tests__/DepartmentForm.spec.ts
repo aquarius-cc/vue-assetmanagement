@@ -2,8 +2,6 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { describe, it, expect, vi } from 'vitest'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 const { createMock } = vi.hoisted(() => ({ createMock: vi.fn() }))
 vi.mock('@/stores/departmentStore', () => ({
   useDepartmentStore: () => ({
@@ -37,6 +35,8 @@ import Component from '../DepartmentForm.vue'
 import { ElMessage } from 'element-plus'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { logError } from '@/utils/logger'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 describe('DepartmentForm 挂载（S9 零覆盖补测）', () => {
   it('浅挂载渲染不抛错', () => {
     const wrapper = mount(Component, {
@@ -155,3 +155,5 @@ vi.mock('@/api/index', () => {
     harddiskSnAPI: apiStub(),
   }
 })
+
+// [FR-9-EDIT-CASE] 编辑态契约：静态键名由 Python 护栏 E-1~E-4 守护（scripts/check_edit_form_contract.py）

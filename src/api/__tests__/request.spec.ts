@@ -302,6 +302,22 @@ describe('request', () => {
       expect(mocks.instanceGet).toHaveBeenCalledWith('/test/url', { params: undefined })
     })
 
+    it('passes silent diagnostic flags into axios config only when provided', async () => {
+      const responseData = { code: 0, data: {}, message: '' }
+      mocks.instanceGet.mockResolvedValueOnce({ data: responseData })
+
+      await get('/silent/url', undefined, {
+        silentErrors: [405, 429],
+        silentNetworkErrors: true,
+      })
+
+      expect(mocks.instanceGet).toHaveBeenCalledWith('/silent/url', {
+        params: undefined,
+        silentErrors: [405, 429],
+        silentNetworkErrors: true,
+      })
+    })
+
     it('[M-29] code===0 成功响应入缓存（第二次调用命中不发请求）', async () => {
       const okData = { code: 0, data: { v: 1 }, message: '' }
       mocks.instanceGet.mockResolvedValueOnce({ data: okData })

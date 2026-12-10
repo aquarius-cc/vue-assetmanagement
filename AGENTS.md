@@ -1,16 +1,16 @@
 
 ---
 
-### 📄 文档 3：前端子引擎 `/vue-assetmanagement/AGENTS.md` (v9.9.2)
+### 📄 文档 3：前端子引擎 `/vue-assetmanagement/AGENTS.md` (v9.10.0)
 
 # 前端 AI 执行子引擎配置 (Frontend Engine)
-> 版本：v9.9.2 | 最后更新：2026-11-15
+> 版本：v9.10.0 | 最后更新：2026-11-28
 > 职责：Vue 3 组件开发、设计令牌执行、UI 交互逻辑、前端测试门禁、组件规模与复杂度管控
 
 ## §1 核心执行协议
 
 ### 1.1 读取优先
-- 执行任务前，**必须**读取 `../Rules_Fiels/frontend-business-rules.md` 并逐条核对 F1-F15 及 FR-1~FR-7。
+- 执行任务前，**必须**读取 `../Rules_Fiels/frontend-business-rules.md` 并逐条核对 F1-F15 及 FR-1~FR-9。
 - 执行任务前，**必须**读取 `../Rules_Fiels/frontend-testing-rules.md` 并逐条核对 T9-T17（含变异测试与代码质量三项检查）。
 - **必须**读取根级 `/AGENTS.md` 的 §6（安全）、§7（可观测性）、§8（AI鲁棒性）、§9（AI交互与写作规范），并确保生成的代码和文本输出符合所有相关条款。
 
@@ -32,12 +32,13 @@
   > ⚠️ **勿再使用 `--threshold` CLI 参数**：vitest 4 已移除该参数，`vitest --coverage --threshold 80` 实测报 `CACError: Unknown option '--threshold'`。详见 `Rules_Fiels/frontend-testing-rules.md` §六。
 - **变异测试**：必须运行 `npm run test:mutate`（`@stryker-mutator/vitest-runner` v10，参见 T16）并确保变异通过率 ≥ 80%。
 - **复用规则索引**：编码前必须检查是否存在可复用的组件/Composables/Utils，详细复用规范见 `../Rules_Fiels/frontend-business-rules.md` 第四节（FR-1 ~ FR-4）。
-- **规模规则索引**：组件行数、Composable 规模、模板嵌套深度、Store 文件规模等量化红线见 `../Rules_Fiels/frontend-business-rules.md` 第四节（FR-5 ~ FR-8）。
+- **规模规则索引**：组件行数、Composable 规模、模板嵌套深度、Store 文件规模、编辑定位键契约等量化红线见 `../Rules_Fiels/frontend-business-rules.md` 第四节（FR-5 ~ FR-9）；编辑页改动还须核对 `Rules_Fiels/edit_form_contract.json` 并跑 `python scripts/check_edit_form_contract.py`。
 
 ## §2 规则索引
 | 规范类型 | 文件路径 |
 |:---|:---|
-| 业务规范 | `../Rules_Fiels/frontend-business-rules.md` (F1-F15 + 暗色模式 + FR-1~FR-7) |
+| 业务规范 | `../Rules_Fiels/frontend-business-rules.md` (F1-F15 + 暗色模式 + FR-1~FR-9) |
+| 编辑定位键契约 | `../Rules_Fiels/edit_form_contract.json`（唯一事实来源）+ `scripts/check_edit_form_contract.py`（护栏） |
 | 测试规范 | `../Rules_Fiels/frontend-testing-rules.md` (T9-T17) |
 
 ## §3 最终审计票（前端专用）
@@ -111,6 +112,7 @@
 - 涉及全局 CSS 变量命名空间变更，可能影响其他端 → 上报根级。
 
 ## §5 变更日志
+- **v9.10.0 (2026-11-28)**：FR-9 编辑定位键契约入索引——§1.1/§2 的 `FR-1~FR-7` 订正为 `FR-1~FR-9`（历史条目未同步 FR-8 的遗留一并收口），§1.3 规模索引补 FR-9 与契约表/护栏命令，§2 新增「编辑定位键契约」索引行。对应 `frontend-business-rules.md` v1.9 新增 FR-9（列表跳转键/表单模式键/store idKey/提交定位键四者登记于 `edit_form_contract.json`，E-1~E-4 护栏 + 10 表单 `[FR-9-EDIT-CASE]` 回归锚；契约表 `behaviorAsserted=true` 仅标记 5 个缺陷表单做行为/payload 断言，其余 5 个仅静态键名守护）。**§5.4 判定：不触发沙盒期（豁免立即阻断）**——落地即 0 违规、仅新增护栏不改既有阈值、红/绿夹具自证，经人工审批豁免。依据根级 §5.2，用户拍板 2026-11-28（v3 锁定决策）后应用。
 - **v9.9.2 (2026-11-15)**：§1.2 样式条同步 M-07 主色单一真源（frontend-business-rules.md v1.8 §3.3）——明确主色令牌族（含 EP 桥）以 `src/styles/variables.css` 为唯一真源；原「覆盖 Element Plus 变量需集中在 `element-variables.scss`」口径限定为**非主色**变量（element-variables.scss 不含主色定义，属口径范围订正，非行为变更）。**本地命令语义一字未改**，不触发根级 §5.4 沙盒期。依据根级 §5.2，经人工审批（[HALT-1]）后应用。
 - **v9.9.1 (2026-10-31)**：§1.3 同步批次1 CI 门禁口径（M-09+M-10，零生产代码）——新增「CI 强制口径」注记：`frontend-lint`/`frontend-complexity` 作业改跑 `npm run lint:ci`（`= eslint .` 检查模式，不带 `--fix`，防自动修复后静默通过），新增 `frontend-format` 作业跑 `npm run format:check`；复杂度门禁注记中过时的 `ci.yml:385-393` 行号引用移除（行号随批次漂移，改以作业名定位）。**本地命令语义一字未改**（三项检查仍为 type-check / lint / format:check，`lint` 仍带 `--fix` 供本地修复），故不触发根级 §5.4 沙盒期。配套：子模块 `package.json` 新增 `lint:ci` script。依据根级 §5.2，经人工审批（用户指令「同步相关文档」）后应用。
 - **v9.9.0 (2026-10-12)**：§1.3 复杂度门禁命令勘误 + 升级为阻断级——原命令 `eslint . --ext .vue,.ts --rule "complexity: ['error', 10]"` 改为 `npm run lint`。**根因**：CLI `--rule` 不读 flat config 的 `app/complexity-exempt` override 块，会绕过豁免并对 `scripts/*.mjs`、`**/__tests__/*.spec.ts` 的非业务复杂度误报（BF-086 批5 同日双向实证：走 config = 0 误报，走 `--rule` = 5 误报）。**规则本身由 `warn` 升 `error`**（P1-4 存量清零后解除沙盒期，`eslint.config.ts:37`）；CI 的 `frontend-complexity` 作业同步撤除 step 级 `continue-on-error` 与 CLI `--rule` 覆盖，改跑 `npm run lint` 读 config（`.github/workflows/ci.yml:385-393`）。依据根级 §5.2，经人工审批后应用。

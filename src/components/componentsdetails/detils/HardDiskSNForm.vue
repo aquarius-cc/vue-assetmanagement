@@ -1,7 +1,7 @@
 <!--
   HardDiskSNForm.vue
   硬盘序列号表单页面（新增/编辑）
-  模式判断：route.query.id 存在为编辑模式，否则为新增模式
+  模式判断：route.query.harddiskSnCode 存在为编辑模式，否则为新增模式
   功能：
   - 新增硬盘序列号记录
   - 编辑已有硬盘序列号记录
@@ -175,8 +175,8 @@ const formRef = ref()
 const submittingLocal = ref(false)
 const isLoading = ref(false)
 
-// 编辑模式判断：route.query.code 存在则为编辑模式
-const isEditMode = ref(!!route.query.code || !!route.query.id)
+// 编辑模式判断：列表页传 harddiskSnCode 定位单条记录；新增入口只传 assetCode
+const isEditMode = ref(!!route.query.harddiskSnCode)
 const assetCode = ref((route.query.assetCode as string) || '')
 const harddiskSnCode = ref((route.query.harddiskSnCode as string) || '')
 

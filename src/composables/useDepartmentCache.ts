@@ -17,11 +17,21 @@ export function useDepartmentCache() {
   const cache = reactive<Record<string, DepartmentBrief>>({})
 
   const prefetch = async (jobcodes: string[]) => {
-    const missing = [...new Set(jobcodes.filter((jc) => jc && !(jc in cache)))]
+    // [P4/E-9] !cache[jc] 替代 !(jc in cache)：历史已写入的 null 不再永久占位（可重取）
+    const missing = [...new Set(jobcodes.filter((jc) => jc && !cache[jc]))]
     if (missing.length === 0) return
     const results = await Promise.allSettled(missing.map((jc) => userAPI.getEmployeeDepartment(jc)))
     results.forEach((result, i) => {
-      if (result.status === 'fulfilled') cache[missing[i]] = result.value
+      // [P4/E-9] 防御：仅 fulfilled 且值为有效对象才写缓存——接口 200+data:null 不再
+      // 写入 null 形成永久负缓存（rejected 分支语义不变，本就不写）
+      if (
+        result.status === 'fulfilled' &&
+        result.value &&
+        typeof result.value === 'object' &&
+        'department_code' in result.value
+      ) {
+        cache[missing[i]] = result.value
+      }
     })
   }
 

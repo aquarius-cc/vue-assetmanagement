@@ -41,6 +41,8 @@ vi.mock('@/api/notification', () => ({
   notificationAPI: {
     getNotifications: vi.fn().mockResolvedValue([]),
     getUnreadCount: vi.fn().mockResolvedValue({ count: 0 }),
+    // [P2/B-1] markAsRead 改 REST 为准：mock 必须提供（旧实现只走 WS 未依赖此方法）
+    markRead: vi.fn().mockResolvedValue(null),
     markAllRead: vi.fn().mockResolvedValue({ marked_count: 0 }),
   },
 }))
@@ -169,7 +171,8 @@ describe('useNotification', () => {
     expect(unreadCount.value).toBe(0)
   })
 
-  it('should mark notification as read', () => {
+  // [P2/B-1] REST 为准：成功后才置本地已读（旧实现本地先置、WS 尽力——刷新后变回未读）
+  it('should mark notification as read via REST then sync local state', async () => {
     const { notifications, unreadCount, markAsRead } = useNotification()
 
     notifications.value = [
@@ -185,12 +188,38 @@ describe('useNotification', () => {
     ]
     unreadCount.value = 1
 
-    markAsRead(1)
+    await markAsRead(1)
+    expect(notificationAPI.markRead).toHaveBeenCalledWith(1)
     expect(notifications.value[0].is_read).toBe(true)
     expect(unreadCount.value).toBe(0)
   })
 
-  it('should not decrement unread for already-read notification', () => {
+  // [P2/B-1] REST 失败不得伪造本地已读态（消除「刷新后变回未读」）
+  it('should NOT mark local read when REST markRead fails', async () => {
+    const { notifications, unreadCount, markAsRead } = useNotification()
+    ;(notificationAPI.markRead as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error('server down'),
+    )
+
+    notifications.value = [
+      {
+        id: 1,
+        type: 'system',
+        title: 'T',
+        message: 'M',
+        priority: 'medium',
+        is_read: false,
+        created_at: '',
+      },
+    ]
+    unreadCount.value = 1
+
+    await markAsRead(1)
+    expect(notifications.value[0].is_read).toBe(false)
+    expect(unreadCount.value).toBe(1)
+  })
+
+  it('should not decrement unread for already-read notification', async () => {
     const { notifications, unreadCount, markAsRead } = useNotification()
 
     notifications.value = [
@@ -206,8 +235,9 @@ describe('useNotification', () => {
     ]
     unreadCount.value = 0
 
-    markAsRead(1)
+    await markAsRead(1)
     expect(unreadCount.value).toBe(0)
+    expect(notificationAPI.markRead).not.toHaveBeenCalled() // 已读早返回，不打 REST
   })
 
   it('【MA-21】getUnreadCount 失败 → logError 留痕(不静默)', async () => {
@@ -429,10 +459,14 @@ describe('useNotification', () => {
       expect(wsInstances[0].send).not.toHaveBeenCalled()
     })
 
-    it('sends mark_read when socket open', async () => {
+    // [P2/B-1] WS mark_read 降级为「REST 失败时的尽力补达」：REST 成功路径不再走 WS
+    it('falls back to WS mark_read when REST fails (socket open)', async () => {
       const { connect, notifications, unreadCount, markAsRead } = useNotification()
       connect()
       wsInstances[0].onopen()
+      ;(notificationAPI.markRead as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+        new Error('server down'),
+      )
 
       notifications.value = [
         {
@@ -447,11 +481,14 @@ describe('useNotification', () => {
       ]
       unreadCount.value = 1
 
-      markAsRead(5)
+      await markAsRead(5)
 
       expect(wsInstances[0].send).toHaveBeenCalledWith(
         JSON.stringify({ type: 'mark_read', notification_id: 5 }),
       )
+      // REST 失败：本地不置已读（尽力补达不等于服务端确认）
+      expect(notifications.value[0].is_read).toBe(false)
+      expect(unreadCount.value).toBe(1)
     })
 
     it('prevents duplicate markAllAsRead', async () => {

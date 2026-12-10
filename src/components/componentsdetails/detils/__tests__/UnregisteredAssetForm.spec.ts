@@ -1,49 +1,50 @@
-/** [批次4 S9] UnregisteredAssetForm 挂载覆盖（生成式浅挂载；行为断言随迭代加深） */
-import { mount } from '@vue/test-utils'
+/** [FR-9-EDIT-CASE] UnregisteredAssetForm 编辑态契约（模式键 + 回填 + payload unregistered_code） */
+import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+const currentQuery: { value: Record<string, string> } = { value: {} }
+
+const { mockGetById, mockUpdate, mockPush, elMessage } = vi.hoisted(() => ({
+  mockGetById: vi.fn(async () => null),
+  mockUpdate: vi.fn(async () => ({})),
+  mockPush: vi.fn(),
+  elMessage: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
+}))
+
+vi.mock('vue-router', () => ({
+  useRoute: () => ({ query: currentQuery.value, path: '/', params: {}, matched: [] }),
+  useRouter: () => ({ push: mockPush, go: vi.fn(), back: vi.fn() }),
+}))
+
 vi.mock('element-plus', () => ({
-  ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
+  ElMessage: elMessage,
   ElMessageBox: { confirm: vi.fn(() => Promise.resolve('confirm')) },
 }))
-vi.mock('vue-router', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vue-router')>()),
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), go: vi.fn() }),
-  useRoute: () => ({ path: '/', params: {}, query: {}, matched: [] }),
-  onBeforeRouteUpdate: vi.fn(),
-  onBeforeRouteLeave: vi.fn(),
-}))
-import Component from '../UnregisteredAssetForm.vue'
-describe('UnregisteredAssetForm 挂载（S9 零覆盖补测）', () => {
-  it('浅挂载渲染不抛错', () => {
-    const wrapper = mount(Component, {
-      shallow: true,
-      global: {
-        plugins: [createPinia()],
-        stubs: {
-          'el-autocomplete': { template: '<div />' },
-          'el-button': { template: '<div />' },
-          'el-card': { template: '<div />' },
-          'el-col': { template: '<div />' },
-          'el-date-picker': { template: '<div />' },
-          'el-form': { template: '<div />' },
-          'el-form-item': { template: '<div />' },
-          'el-icon': { template: '<div />' },
-          'el-input': { template: '<div />' },
-          'el-input-number': { template: '<div />' },
-          'el-option': { template: '<div />' },
-          'el-row': { template: '<div />' },
-          'el-select': { template: '<div />' },
-        },
-      },
-    })
-    expect(wrapper.exists()).toBe(true)
-  })
-})
 
-// [S9 生成式补测] 中和传递性 API 调用（组件→composable→store 链），禁真实请求（T12）
+vi.mock('@element-plus/icons-vue', () => ({ EditPen: { template: '<span />' } }))
+
+vi.mock('@/stores/unregisteredAssetStore', () => ({
+  useUnregisteredAssetStore: () => ({
+    getById: mockGetById,
+    update: mockUpdate,
+    create: vi.fn(async () => ({})),
+    setRefreshFlag: vi.fn(),
+  }),
+}))
+
+vi.mock('@/stores/assetStore', () => ({
+  useAssetStore: () => ({ getById: vi.fn(async () => null), getByName: vi.fn(async () => []) }),
+}))
+vi.mock('@/stores/assetTypeStore', () => ({
+  useAssetTypeStore: () => ({ getById: vi.fn(async () => null), getByName: vi.fn(async () => []) }),
+}))
+vi.mock('@/stores/storageStore', () => ({
+  useStorageStore: () => ({ getById: vi.fn(async () => null) }),
+}))
+
 vi.mock('@/api/request', () => ({
-  get: vi.fn(() => Promise.resolve({ code: 200, data: { count: 0, results: [] }, message: 'ok' })),
+  get: vi.fn(() => Promise.resolve({ code: 200, data: {}, message: 'ok' })),
   post: vi.fn(() => Promise.resolve({ code: 200, data: {}, message: 'ok' })),
   put: vi.fn(() => Promise.resolve({ code: 200, data: {}, message: 'ok' })),
   patch: vi.fn(() => Promise.resolve({ code: 200, data: {}, message: 'ok' })),
@@ -53,10 +54,8 @@ vi.mock('@/api/request', () => ({
   degradedCacheKeys: new Set(),
 }))
 
-// [S9 生成式补测] 经 @/api/index 的真实调用链一并中和（含 *API 命名导出与 request 对象）
 vi.mock('@/api/index', () => {
-  const payload = { count: 0, results: [] as unknown[], page: 1, page_size: 20, total_pages: 0 }
-  const mk = () => vi.fn(() => Promise.resolve(payload))
+  const mk = () => vi.fn(() => Promise.resolve({ count: 0, results: [] }))
   const apiStub = () => new Proxy({}, { get: () => mk() })
   return {
     request: apiStub(),
@@ -82,4 +81,105 @@ vi.mock('@/api/index', () => {
     operationLogAPI: apiStub(),
     harddiskSnAPI: apiStub(),
   }
+})
+
+import Component from '../UnregisteredAssetForm.vue'
+
+const inputStub = {
+  template:
+    "<input :value=\"modelValue ?? ''\" @input=\"$emit('update:modelValue', $event.target.value); $emit('change', $event.target.value)\" />",
+  props: ['modelValue', 'disabled'],
+  emits: ['update:modelValue', 'change'],
+}
+
+const stubs = {
+  'el-autocomplete': inputStub,
+  'el-button': {
+    template: '<button class="el-button" @click="$emit(\'click\')"><slot /></button>',
+    props: ['type', 'loading'],
+    emits: ['click'],
+  },
+  'el-card': { template: '<div><slot name="header" /><slot /></div>' },
+  'el-col': { template: '<div class="el-col"><slot /></div>' },
+  'el-date-picker': { template: '<input />', props: ['modelValue'] },
+  'el-form': {
+    template: '<form class="el-form"><slot /></form>',
+    methods: {
+      validate(cb: (valid: boolean) => void) {
+        cb(true)
+      },
+      resetFields() {},
+    },
+  },
+  'el-form-item': { template: '<div class="el-form-item"><slot /></div>' },
+  'el-icon': { template: '<span class="el-icon"><slot /></span>' },
+  'el-input': inputStub,
+  'el-input-number': { template: '<input />', props: ['modelValue'] },
+  'el-option': { template: '<div />' },
+  'el-row': { template: '<div class="el-row"><slot /></div>' },
+  'el-select': {
+    template: '<select />',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+  },
+}
+
+const mountForm = () =>
+  mount(Component, {
+    shallow: true,
+    global: { plugins: [createPinia()], stubs, directives: { loading: {} } },
+  })
+
+const detail = {
+  id: 1,
+  unregistered_code: 'UR-001',
+  scenario_type: 'found',
+  discovery_date: '2026-01-01',
+  discovery_location: '园区',
+  asset_name: '测试资产',
+  handle_description: '待处理',
+}
+
+describe('UnregisteredAssetForm 编辑态契约（FR-9）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    currentQuery.value = {}
+    mockGetById.mockResolvedValue(detail)
+  })
+
+  it('浅挂载渲染不抛错', () => {
+    expect(mountForm().exists()).toBe(true)
+  })
+
+  it('[FR-9-EDIT-CASE] 编辑态：回填 + payload 含 unregistered_code 定位键', async () => {
+    currentQuery.value = { code: 'UR-001' }
+    const wrapper = mountForm()
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('未登记资产编码')
+    expect(mockGetById).toHaveBeenCalledWith('UR-001')
+
+    // 制造变更，越过 hasEdits() 守卫（asset_name 为普通 el-input，无联动副作用）
+    const inputs = wrapper.findAll('input')
+    const assetNameInput = inputs.find((i) => (i.element as HTMLInputElement).value === '测试资产')
+    expect(assetNameInput).toBeTruthy()
+    await assetNameInput!.setValue('测试资产-改')
+
+    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('保存修改'))
+    expect(submitBtn).toBeTruthy()
+    await submitBtn!.trigger('click')
+    await flushPromises()
+    await vi.waitFor(() => expect(mockUpdate).toHaveBeenCalled())
+
+    const payload = mockUpdate.mock.calls[0][0] as Record<string, unknown>
+    expect(payload).toHaveProperty('unregistered_code', 'UR-001')
+    expect(payload).toHaveProperty('asset_name', '测试资产-改')
+  })
+
+  it('[FR-9-EDIT-CASE] 新增态：空 query 不请求详情、走 create', async () => {
+    const wrapper = mountForm()
+    await flushPromises()
+    expect(wrapper.text()).toContain('未登记资产录入')
+    expect(mockGetById).not.toHaveBeenCalled()
+  })
 })

@@ -21,6 +21,7 @@
           :auto-upload="false"
           :on-change="handleFileChange"
           :limit="1"
+          :on-exceed="warnSingleFileExceeded"
           accept=".xlsx,.xls"
           :file-list="fileList"
           class="upload-section"
@@ -107,7 +108,11 @@ import type { UploadFile } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { useBatchImport } from '@/composables/useBatchImport'
-import { validationTagType, validationTagText } from '@/utils/batchImportHelpers'
+import {
+  validationTagType,
+  validationTagText,
+  warnSingleFileExceeded,
+} from '@/utils/batchImportHelpers'
 import BatchImportGuideCard from '@/components/commoncomponents/BatchImportGuideCard.vue'
 import { useOutAssetStore, batchCreateOutAssets } from '@/stores/outAssetStore'
 import { extractErrorMessage } from '@/utils/SubmitBatch'

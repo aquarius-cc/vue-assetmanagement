@@ -417,10 +417,11 @@ const initFormData = () => {
  * 处理提交
  */
 const handleSubmit = async () => {
-  try {
-    // 表单验证
-    await formRef.value?.validate()
+  // [P4/E-2] 表单校验失败直接返回，不进入下方 try 的统一 catch（旧实现 validate() 无 catch，
+  // 校验失败被当「操作失败」弹全局错误；EP validate() 对校验失败 reject，须显式吞掉判 false）
+  if (formRef.value && !(await formRef.value.validate().catch(() => false))) return
 
+  try {
     // 额外验证：层级检查
     const newLevel = calculateNewLevel(formData.value.parent_department_code)
     if (newLevel > MAX_LEVEL) {

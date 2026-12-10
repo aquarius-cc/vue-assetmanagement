@@ -7,7 +7,7 @@
  *   - NotificationItem: 通知项接口
  *   - NotificationPaginatedData: 通知分页数据接口
  *   - NotificationFilterParams: 通知筛选参数接口
- *   - UnreadCountResponse/MarkReadResponse: 通知操作响应接口
+ *   - UnreadCountResponse/MarkReadResponse: 通知操作响应类型（unwrap 后载荷口径）
  * @callers
  *   - composables/useNotification（通知组合式函数）
  *   - api/notification（通知API）
@@ -57,9 +57,15 @@ export interface UnreadCountResponse {
   count: number
 }
 
-/** 标记已读响应 */
-export interface MarkReadResponse {
-  code: number
-  data: null
-  message: string
+/**
+ * 标记单条已读响应（[P2/B-2] unwrapResponse 已剥外层信封，端点 data 为 null——
+ * 载荷口径与 UnreadCountResponse 一致；历史误声明为完整信封 {code,data,message}）
+ */
+export type MarkReadResponse = null
+
+/**
+ * 全部标记已读响应载荷（[P2/B-2] markAllRead 独立端点，与单条已读分开订正）
+ */
+export interface MarkAllReadResponse {
+  marked_count: number
 }

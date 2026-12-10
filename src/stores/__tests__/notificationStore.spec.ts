@@ -142,12 +142,31 @@ describe('NotificationStore', () => {
       } as never)
       await notificationStore.fetchNotifications()
 
-      vi.mocked(notificationAPI.markRead).mockResolvedValue(undefined as never)
+      // [P2/B-2] markRead 端点 unwrap 后载荷为 null（类型已订正）
+      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
       await notificationStore.markRead(1)
 
       expect(notificationAPI.markRead).toHaveBeenCalledWith(1)
       expect(notificationStore.notifications[0].is_read).toBe(true)
       expect(notificationStore.notifications[1].is_read).toBe(false)
+    })
+
+    // [P2/B-4] NotificationList 回归锚：store.markRead 成功后行内 is_read 必须为 true
+    // （列表与 store 数组同引用——NotificationList.handleMarkRead 消费此状态，勿在视图层重复赋值）
+    it('[B-4] markRead 成功后列表行 is_read 同步为 true（视图同引用回归锚）', async () => {
+      const items = [makeItem(7, false)]
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.getNotifications).mockResolvedValue({
+        count: 1,
+        results: items,
+      } as never)
+      await notificationStore.fetchNotifications()
+      const row = notificationStore.notifications[0] // 模拟视图持有的行引用
+
+      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
+      await notificationStore.markRead(7)
+
+      expect(row.is_read).toBe(true) // 同引用：视图无需刷新即见已读
     })
 
     it('markRead对列表外ID应仅调用API不做本地更新', async () => {

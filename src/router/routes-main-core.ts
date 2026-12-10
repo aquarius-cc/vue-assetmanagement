@@ -11,6 +11,19 @@
 
 import type { RouteRecordRaw } from 'vue-router'
 
+/**
+ * [P3/C-3] AssetContentDetails 的「孙级子路由」名单（单一真源，DR-1）。
+ * 判定 isChildRouteActive 用名字白名单替代旧 `matched.length > 3` 魔法值：
+ * 路由层级调整（增删中间层）不再破坏判定；名单与下方 children 定义同步维护。
+ * 注意：AssetGroupedContent（grouped 分支）是 AssetDetails 的直接子记录而非
+ * AssetContentDetails 的孙路由，不在名单内。
+ */
+export const ASSET_CONTENT_CHILD_ROUTE_NAMES: readonly string[] = [
+  'BasicAssetDetails',
+  'AssetForm',
+  'AssetBatchImport',
+]
+
 export const routesMainCore: RouteRecordRaw[] = [
   {
     path: '', // 空路径作为默认子路由

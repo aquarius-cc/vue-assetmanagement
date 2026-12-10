@@ -16,6 +16,9 @@ import { ElMessage } from 'element-plus'
 import { decodeToken } from '@/utils/tokenObfuscator'
 import { getInMemoryAccessToken } from '@/utils/tokenMemory'
 import { useAuthStore } from '@/stores/auth'
+import { refreshAccessToken } from '@/utils/tokenRefresh'
+import { detectAuthChannel } from '@/utils/device'
+import { logError } from '@/utils/logger'
 import type { NotificationItem } from '@/types/notification'
 
 // 【BF-002 建议1】同源相对路径: dev 经 Vite /ws 代理(5173)转发, 生产经 nginx location /ws/ 转发。
@@ -37,6 +40,9 @@ export function useNotificationConnection() {
   let intentionallyClosed = false
   const MAX_RECONNECT_ATTEMPTS = 10
   const RECONNECT_DELAY = 3000
+  // [P2/B-3] 4401/4403 后的安静单次刷新尝试：每连接周期最多一次（防「连接→4401→
+  // 刷新→重连→4401」循环放大）；手动重连/登录 token 变化路径复位
+  let authRetryDone = false
   const messageHandlers = new Set<(data: WSMessage) => void>()
 
   /**
@@ -102,6 +108,7 @@ export function useNotificationConnection() {
     }
     stopHeartbeat()
     intentionallyClosed = false
+    authRetryDone = false // [P2/B-3] 新连接周期复位单次刷新尝试标志
 
     const url = `${WS_BASE_URL}/ws/notifications/${jobcode}/`
 
@@ -127,8 +134,29 @@ export function useNotificationConnection() {
       stopHeartbeat()
       // [BF-095/I-9①] 主动断开（disconnect）后的异步 onclose 不复活连接
       if (intentionallyClosed) return
-      // 4401 无效/过期 token、4403 无权限 → 认证失效，停止自动重连，提示重新登录
+      // 4401 无效/过期 token、4403 无权限 → 认证失效，停止自动重连
       if (event.code === 4401 || event.code === 4403) {
+        // [P2/B-3] cookie 通道下客户端令牌在内存：旧实现只置 exhausted 等
+        // watch(access_token) 变化，而令牌续期可能永不触发 → 无法自愈。补一次
+        // 安静的单次刷新尝试（复用 tokenRefresh 单飞锁）：成功 → 清零计数立即
+        // 重连；失败才落入「提示重新登录」终态
+        if (!authRetryDone) {
+          authRetryDone = true
+          void (async () => {
+            try {
+              await refreshAccessToken(detectAuthChannel())
+              if (intentionallyClosed) return // 刷新期间用户已主动断开
+              reconnectAttempts = 0
+              isConnectionExhausted.value = false
+              connect()
+            } catch (refreshErr) {
+              logError('composables/useNotificationConnection', '4401 静默刷新失败', refreshErr)
+              isConnectionExhausted.value = true
+              ElMessage.warning('实时通知连接已断开，请重新登录')
+            }
+          })()
+          return
+        }
         isConnectionExhausted.value = true
         ElMessage.warning('实时通知连接已断开，请重新登录')
         return
@@ -187,6 +215,7 @@ export function useNotificationConnection() {
       reconnectTimer = null
     }
     reconnectAttempts = 0
+    authRetryDone = false // [P2/B-3] 手动重连复位单次刷新尝试标志
     isConnectionExhausted.value = false
     connect()
   }
@@ -244,6 +273,7 @@ export function useNotificationConnection() {
     (token) => {
       if (!token || !isConnectionExhausted.value) return
       reconnectAttempts = 0
+      authRetryDone = false // [P2/B-3] 登录/换号复位单次刷新尝试标志
       isConnectionExhausted.value = false
       connect()
     },

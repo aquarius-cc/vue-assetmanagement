@@ -17,6 +17,7 @@ import type {
   NotificationFilterParams,
   UnreadCountResponse,
   MarkReadResponse,
+  MarkAllReadResponse,
 } from '@/types/notification'
 
 export const notificationAPI = {
@@ -49,7 +50,7 @@ export const notificationAPI = {
   /**
    * 标记单条通知为已读
    * @param notificationId 通知 ID
-   * @returns 操作结果
+   * @returns unwrap 后载荷（端点 data 为 null）
    */
   markRead: (notificationId: number): Promise<MarkReadResponse> => {
     return unwrapResponse(post<MarkReadResponse>(`/notifications/${notificationId}/read/`))
@@ -57,9 +58,10 @@ export const notificationAPI = {
 
   /**
    * 将当前用户所有未读通知标记为已读
+   * [P2/B-2] 返回类型订正：unwrapResponse 已剥信封，实际载荷为 { marked_count }
    * @returns 标记数量
    */
-  markAllRead: (): Promise<{ code: number; data: { marked_count: number }; message: string }> => {
-    return unwrapResponse(post('/notifications/read-all/'))
+  markAllRead: (): Promise<MarkAllReadResponse> => {
+    return unwrapResponse(post<MarkAllReadResponse>('/notifications/read-all/'))
   },
 }

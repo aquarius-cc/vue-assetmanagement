@@ -6,7 +6,9 @@
  *   - MissingRefreshTokenError: 缺少 refresh token（bearer 通道）
  *   - refreshAccessToken: 刷新 access token（按通道分流）
  * @description
- *   - bearer 通道: body 提交 refresh，轮换响应需持久化新 refresh（修复旧 Bug）
+ *   - bearer 通道: body 提交 refresh，轮换响应需持久化新 refresh（修复旧 Bug）；
+ *     [P1/A-3] 每次尝试前重读存储（服务端轮换成功但响应丢失时，旧 refresh 已作废，
+ *     复用快照重试必然 400——重读最新值覆盖该竞态窗口）
  *   - cookie 通道: 空 body + X-CSRFToken 头，后端从 HttpOnly refresh Cookie 读取，
  *     access 写入内存（JS 无法读 HttpOnly Cookie）
  *   - 单飞: 并发 401 共享同一个刷新 Promise，避免重复刷新触发轮换竞态
@@ -90,11 +92,13 @@ function parseRefreshResponse(data: RefreshResponse): string {
 }
 
 async function refreshBearer(): Promise<string> {
-  const refreshToken = decodeToken('refresh_token')
-  if (!refreshToken) throw new MissingRefreshTokenError('无 refresh_token')
   let attempt = 0
   for (;;) {
     try {
+      // [P1/A-3] 每次尝试前重读存储：服务端可能已完成轮换但响应丢失（客户端超时），
+      // 旧 refresh 已作废——复用循环外快照重试必然 400。重读拿最新值覆盖该竞态窗口
+      const refreshToken = decodeToken('refresh_token')
+      if (!refreshToken) throw new MissingRefreshTokenError('无 refresh_token')
       const response = await axios.post<RefreshResponse>(
         `${BASE_URL}/auth/token/refresh/`,
         { refresh: refreshToken },

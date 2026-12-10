@@ -8,6 +8,7 @@ vi.mock('@/api/auth', () => ({
   authAPI: {
     login: vi.fn(),
     logout: vi.fn(),
+    changePassword: vi.fn(),
     getCurrentUserProfile: vi.fn(),
   },
 }))

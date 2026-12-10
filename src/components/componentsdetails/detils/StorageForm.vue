@@ -108,9 +108,9 @@ const storageStore = useStorageStore()
 const formRef = ref<FormInstance>()
 const submittingLocal = ref(false)
 
-// 编辑模式：根据 query.recordcode 判断
-const isEditMode = computed(() => !!route.query.recordcode)
-const currentCode = computed(() => route.query.recordcode as string | undefined)
+// 编辑模式：列表页 query.code 承载 recordcode（与后端 lookup_field 一致）
+const isEditMode = computed(() => !!route.query.code)
+const currentCode = computed(() => route.query.code as string | undefined)
 
 // ==================== 表单数据模型 ====================
 const formData = reactive<Partial<StorageCreateForm> & { id?: number }>({
@@ -180,7 +180,8 @@ const submitForm = () => {
       if (isEditMode.value && currentCode.value) {
         // 编辑模式：调用 update
         await storageStore.update({
-          storage_code: currentCode.value,
+          recordcode: currentCode.value,
+          storage_code: formData.storage_code ?? '',
           storage_name: formData.storage_name,
           storage_address: formData.storage_address,
           storage_type: formData.storage_type,

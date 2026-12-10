@@ -39,8 +39,14 @@
         <!-- 动态列渲染（effectiveColumns：极窄降级时剥离全部 fixed） -->
         <template v-for="column in effectiveColumns" :key="column.prop || column.label">
           <CommonListColumn :column="column" :current-page="currentPage" :page-size="pageSize">
-            <!-- 透传自定义列插槽 -->
-            <template v-for="(_, slotName) in $slots" :key="slotName" #[slotName]="slotProps">
+            <!-- [P3/D-4] 仅转发本列实际消费的自定义列插槽（slotName||prop 且父级提供）：
+                 避免 $slots 无差别转发给每一列（浪费 + 潜在列名-插槽错位）；
+                 父级未提供该插槽 → 空数组 → CommonListColumn 走自身 fallback 渲染 -->
+            <template
+              v-for="slotName in matchedColumnSlots(column)"
+              :key="slotName"
+              #[slotName]="slotProps"
+            >
               <slot :name="slotName" v-bind="slotProps" />
             </template>
           </CommonListColumn>
@@ -93,7 +99,7 @@
 </template>
 
 <script setup lang="ts" generic="T extends object">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch, useSlots } from 'vue'
 import type { ElTable } from 'element-plus'
 import CommonListColumn from './CommonListColumn.vue'
 import CommonListActions from './CommonListActions.vue'
@@ -231,6 +237,17 @@ const fixedDegraded = computed(() => containerWidth.value < fixedDegradeThreshol
 const effectiveColumns = computed<TableColumn[]>(() =>
   fixedDegraded.value ? props.columns.map((col) => ({ ...col, fixed: undefined })) : props.columns,
 )
+
+// ===== [P3/D-4] 列插槽精确转发 =====
+// CommonListColumn 仅在 type==='custom' 分支消费 `slotName||prop` 一个插槽；其余列类型
+// （index/default）不消费父级插槽。故只把「本列消费且父级确实提供」的插槽转发下去（0 或 1 个），
+// 父级未提供 → 空数组 → 不转发 → CommonListColumn 走自身 fallback `{{ row[prop] }}`，与既有语义一致。
+const parentSlots = useSlots()
+const matchedColumnSlots = (column: TableColumn): string[] => {
+  if (column.type !== 'custom') return []
+  const name = column.slotName || column.prop
+  return name && parentSlots[name] ? [name] : []
+}
 
 // ===== 方法 =====
 const ROW_KEY_FALLBACK_FIELDS = [

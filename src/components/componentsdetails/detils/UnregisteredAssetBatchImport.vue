@@ -20,6 +20,7 @@
           :auto-upload="false"
           :on-change="handleFileChange"
           :limit="1"
+          :on-exceed="warnSingleFileExceeded"
           accept=".xlsx,.xls"
           :file-list="fileList"
           class="upload-section"
@@ -111,6 +112,7 @@ import { downloadExcelTemplate } from '@/utils/batchImport/templateExport'
 import {
   validationTagType,
   validationTagText,
+  warnSingleFileExceeded,
   type HeaderExample,
   type ExampleColumn,
 } from '@/utils/batchImportHelpers'

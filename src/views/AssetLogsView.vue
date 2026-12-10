@@ -38,11 +38,20 @@
 
         <el-divider v-if="asset" />
 
-        <div v-if="timeline.length > 0" class="timeline-container">
+        <!-- [P4/E-4] 三态分离：接口失败（可重试，审计场景不得与「无日志」混同）/ 有时间线 / 空 -->
+        <div v-if="timelineError" class="timeline-error">
+          <el-result icon="warning" title="状态日志加载失败" sub-title="请检查网络后重试">
+            <template #extra>
+              <el-button type="primary" @click="loadTimeline">重试</el-button>
+            </template>
+          </el-result>
+        </div>
+
+        <div v-else-if="timeline.length > 0" class="timeline-container">
           <el-timeline>
             <el-timeline-item
-              v-for="item in timeline"
-              :key="item.timestamp"
+              v-for="(item, index) in timeline"
+              :key="`${item.timestamp}-${index}`"
               :timestamp="item.timestamp"
               placement="top"
             >
@@ -80,6 +89,21 @@ const loading = ref(true)
 const asset = ref<AssetDetail | null>(null)
 const assetCode = computed(() => route.params.code as string)
 const timeline = ref<AssetTimelineItem[]>([])
+// [P4/E-4] 时间线接口失败标志：与「无日志」空态分离（审计场景误导修复）
+const timelineError = ref(false)
+
+/** [P4/E-4] 时间线加载（抽取为独立函数供错误态「重试」按钮复用） */
+const loadTimeline = async () => {
+  if (!asset.value) return
+  timelineError.value = false
+  try {
+    timeline.value = (await assetStore.getAssetTimeline(asset.value.asset_code)) ?? []
+  } catch (err) {
+    logWarn('views/AssetLogsView', '获取状态日志失败:', { err })
+    timeline.value = []
+    timelineError.value = true
+  }
+}
 
 onMounted(async () => {
   if (!assetCode.value) return
@@ -97,12 +121,7 @@ onMounted(async () => {
   //    由详情结果派生——单一 route.params.code 无法同时满足两个契约，故串行而非并行；
   //    详情缺失（null）时不发无意义请求
   if (asset.value) {
-    try {
-      timeline.value = (await assetStore.getAssetTimeline(asset.value.asset_code)) ?? []
-    } catch (err) {
-      logWarn('views/AssetLogsView', '获取状态日志失败，按空时间线渲染:', { err })
-      timeline.value = []
-    }
+    await loadTimeline()
   }
 
   loading.value = false

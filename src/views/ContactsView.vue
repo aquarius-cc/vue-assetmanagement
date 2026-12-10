@@ -22,12 +22,8 @@
             </el-button>
           </div>
         </template>
-        <DepartmentTree
-          ref="departmentTreeRef"
-          :data="departmentData"
-          selectable
-          @select="handleDepartmentSelect"
-        />
+        <!-- [P4/D-1] departmentTreeRef 无对应声明且未使用、selectable 不在 DepartmentTree Props——一并移除 -->
+        <DepartmentTree :data="departmentData" @select="handleDepartmentSelect" />
       </el-card>
     </div>
 
@@ -137,9 +133,12 @@ const {
     const page = params.page as number
     const pageSize = params.page_size as number
     if (searchKeyword.value.trim()) {
+      // [P4/D-1] 关键词搜索同样携带状态筛选（后端 /users/employees/search/ 经
+      // _filtered_employee_queryset 已支持 employee_status；旧实现静默丢弃 → 结果与筛选器不符）
       const response = await userStore.getFuzzySearch({
         keyword: searchKeyword.value.trim(),
         department_code: selectedDepartmentCode.value || undefined,
+        employee_status: statusFilter.value || undefined,
         page,
         page_size: pageSize,
       })

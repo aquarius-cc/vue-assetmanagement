@@ -12,15 +12,22 @@
  * 两层合起来证明：prop 对齐后，el-form 能按 prop 找到 rules 并执行校验器。
  */
 import { mount, flushPromises } from '@vue/test-utils'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { ElForm, ElFormItem, ElInput } from 'element-plus'
 
-const { pushMock, replaceMock, initAuthStateMock, loginMock } = vi.hoisted(() => ({
-  pushMock: vi.fn(),
-  replaceMock: vi.fn(),
-  initAuthStateMock: vi.fn().mockResolvedValue(undefined),
-  loginMock: vi.fn(),
-}))
+const { pushMock, replaceMock, initAuthStateMock, loginMock, testNetworkMock, elMessageMock } =
+  vi.hoisted(() => ({
+    pushMock: vi.fn(),
+    replaceMock: vi.fn(),
+    initAuthStateMock: vi.fn().mockResolvedValue(undefined),
+    loginMock: vi.fn(),
+    testNetworkMock: vi.fn(),
+    elMessageMock: vi.fn(),
+  }))
+
+vi.hoisted(() => {
+  vi.stubEnv('DEV', true)
+})
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
@@ -44,11 +51,13 @@ vi.mock('@/stores/app', () => ({
   }),
 }))
 
+vi.mock('element-plus', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('element-plus')>()
+  return { ...actual, ElMessage: elMessageMock }
+})
+
 vi.mock('@/stores', () => ({
-  useNetworkStore: () => ({
-    testConnection: vi.fn().mockResolvedValue({ status: 'success' }),
-    testLoginAPI: vi.fn().mockResolvedValue({ status: 'success' }),
-  }),
+  useNetworkStore: () => ({ testNetwork: testNetworkMock }),
 }))
 
 import LogIn from '../LogIn.vue'
@@ -111,6 +120,12 @@ describe('LogIn', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     initAuthStateMock.mockResolvedValue(undefined)
+    testNetworkMock.mockReset()
+    elMessageMock.mockReset()
+  })
+
+  afterAll(() => {
+    vi.unstubAllEnvs()
   })
 
   describe('I-3 回归：用户名 prop 与 rules 键对齐', () => {
@@ -204,6 +219,70 @@ describe('LogIn', () => {
 
       const error = runValidator(getValidator(wrapper, 'password'), 'Passw0rd')
       expect(error).toBeUndefined()
+    })
+  })
+
+  describe('网络测试按钮（dev-only 单次诊断）', () => {
+    it('开发模式点击一次只触发一次诊断，并展示一条无 Mock 文案的报告', async () => {
+      testNetworkMock.mockResolvedValue({
+        connection: { status: 'success', message: '后端 API 可达' },
+        login: { status: 'success', message: '登录端点存在且可访问' },
+      })
+      const wrapper = mountLogin()
+      await flushPromises()
+
+      const button = wrapper.findAll('button').find((b) => b.text().includes('网络测试'))
+      expect(button).toBeTruthy()
+
+      await button!.trigger('click')
+      await flushPromises()
+
+      expect(testNetworkMock).toHaveBeenCalledTimes(1)
+      expect(elMessageMock).toHaveBeenCalledTimes(1)
+      const toast = elMessageMock.mock.calls[0]?.[0] as { message: string; type: string }
+      expect(toast.type).toBe('success')
+      expect(toast.message).toContain('后端 API 可达')
+      expect(toast.message).toContain('登录端点存在且可访问')
+      expect(toast.message).not.toContain('开始网络诊断')
+      expect(toast.message).not.toContain('Mock')
+      expect(wrapper.text()).not.toContain('Mock')
+    })
+
+    it('诊断失败时只展示可操作建议，不回退到 Mock 提示', async () => {
+      testNetworkMock.mockResolvedValue({
+        connection: { status: 'error', message: '无法连接后端' },
+        login: { status: 'error', message: '登录接口不可用' },
+      })
+      const wrapper = mountLogin()
+      await flushPromises()
+
+      const button = wrapper.findAll('button').find((b) => b.text().includes('网络测试'))
+      await button!.trigger('click')
+      await flushPromises()
+
+      expect(testNetworkMock).toHaveBeenCalledTimes(1)
+      expect(elMessageMock).toHaveBeenCalledTimes(1)
+      const toast = elMessageMock.mock.calls[0]?.[0] as { message: string; type: string }
+      expect(toast.type).toBe('warning')
+      expect(toast.message).toContain('排查建议')
+      expect(toast.message).toContain('runserver')
+      expect(toast.message).not.toContain('Mock')
+    })
+  })
+
+  describe('按钮区结构（CT-4 回归：三按钮同容器）', () => {
+    it('dev 模式下 .login-actions 容器内包含登录/重置/网络测试三个按钮', async () => {
+      const wrapper = mountLogin()
+      await flushPromises()
+
+      const actions = wrapper.find('.login-actions')
+      expect(actions.exists()).toBe(true)
+
+      const buttons = actions.findAll('button')
+      expect(buttons).toHaveLength(3)
+      expect(buttons[0]?.text()).toContain('登录')
+      expect(buttons[1]?.text()).toContain('重置')
+      expect(buttons[2]?.text()).toContain('网络测试')
     })
   })
 })

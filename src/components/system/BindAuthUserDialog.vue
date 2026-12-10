@@ -16,9 +16,8 @@
     destroy-on-close
     @update:model-value="$emit('update:visible', $event)"
   >
-    <div v-loading="loading" class="loading-area">
-      <div v-if="loading" style="min-height: 120px" />
-    </div>
+    <!-- [P4/E-6] v-loading 移入仅加载态渲染的占位 div（同 UserRoleAssignDialog：消非加载态留白） -->
+    <div v-if="loading" v-loading="true" class="loading-area" style="min-height: 120px" />
     <template v-if="!loading">
       <template v-if="boundEmployee">
         <el-descriptions :column="2" border size="small">

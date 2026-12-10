@@ -25,6 +25,10 @@ const mockInitAppState = vi.fn()
 const mockSetLoading = vi.fn()
 const mockSetPageTitle = vi.fn()
 const mockSetBreadcrumbs = vi.fn()
+// [P1/A-2] 登出唯一出口迁移到 auth store 的 handleAuthFailure：guards 不再自行
+// silentLogout。mock 默认返回 false（终态）；瞬时用例单独 mockResolvedValue(true)
+// （契约变化：原「guards 调 silentLogout」断言改为「handleAuthFailure 被调且次数精确」）
+const mockHandleAuthFailure = vi.fn().mockReturnValue(false)
 
 const mockAuthStore = {
   authInfo: null as any,
@@ -35,8 +39,12 @@ const mockAuthStore = {
   authInitialized: true,
   permissions: [] as string[],
   permissionsLoaded: false, // N1: 权限加载完成标记
+  // [P1/A-2] 瞬时故障横幅状态（guard 瞬时分支写入 to.fullPath / true）
+  authInitTransient: false,
+  pendingRetryRoute: null as string | null,
   initAuthState: mockInitAuthState,
   silentLogout: mockSilentLogout,
+  handleAuthFailure: mockHandleAuthFailure,
   getAuthInfo: mockGetAuthInfo,
   loadMyPermissions: mockLoadMyPermissions,
 }
@@ -91,6 +99,9 @@ describe('Router Guards', () => {
     mockAuthStore.authInitialized = true
     mockAuthStore.permissions = []
     mockAuthStore.permissionsLoaded = false
+    mockAuthStore.authInitTransient = false
+    mockAuthStore.pendingRetryRoute = null
+    mockHandleAuthFailure.mockReturnValue(false)
     mockSessionStore.pendingRestore = false
 
     mockRouter = {
@@ -203,7 +214,9 @@ describe('Router Guards', () => {
       expect(mockInitAuthState).toHaveBeenCalled()
     })
 
-    it('should silentLogout on token verification failure', async () => {
+    // [P1/A-2] 契约变化：终态登出走 handleAuthFailure 唯一出口，guards 不再自行
+    // silentLogout（红线1）。断言改为 handleAuthFailure 恰 1 次 + silentLogout 0 次
+    it('should route terminal auth failure through handleAuthFailure (no direct silentLogout)', async () => {
       ;(decodeToken as any).mockReturnValue('valid-token')
       mockAuthStore.isLoggedIn = true
       mockAuthStore.access_token = 'valid-token'
@@ -212,12 +225,13 @@ describe('Router Guards', () => {
 
       setupAndCapture()
 
-      const to = { path: '/main', meta: {} }
+      const to = { path: '/main', meta: {}, fullPath: '/main' }
       const from = { path: '/' }
       const result = await beforeEachCallback(to, from)
 
       expect(result).toBe('/login')
-      expect(mockSilentLogout).toHaveBeenCalled()
+      expect(mockHandleAuthFailure).toHaveBeenCalledTimes(1)
+      expect(mockSilentLogout).not.toHaveBeenCalled()
     })
   })
 
@@ -249,7 +263,7 @@ describe('Router Guards', () => {
       expect(mockSilentLogout).not.toHaveBeenCalled()
     })
 
-    it('合法 JWT 已过期且刷新失败 → 会话真失效，静默登出并转 /login', async () => {
+    it('合法 JWT 已过期且刷新失败 → 会话真失效（终态），经 handleAuthFailure 登出并转 /login', async () => {
       mockAuthStore.isLoggedIn = true
       mockAuthStore.access_token = makeJwt(-60)
       mockRefreshAccessToken.mockRejectedValue(new Error('refresh dead'))
@@ -258,8 +272,30 @@ describe('Router Guards', () => {
       const result = await beforeEachCallback(routeToMain, routeFromRoot)
 
       expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1)
-      expect(mockSilentLogout).toHaveBeenCalled()
+      // [P1/A-2] 契约变化：ensureFreshAccess 终态不再自行 silentLogout，
+      // 登出唯一出口 handleAuthFailure（红线1）
+      expect(mockHandleAuthFailure).toHaveBeenCalledTimes(1)
+      expect(mockSilentLogout).not.toHaveBeenCalled()
       expect(result).toBe('/login')
+    })
+
+    // [P1/A-2·拍板4] 瞬时故障分级：ensureFreshAccess 刷新遇瞬时错误 → 保留会话、
+    // 取消导航、存 pendingRetryRoute、横幅置位（首屏 F5 场景由 App.vue 横幅兜底）
+    it('合法 JWT 已过期且刷新遇瞬时错误 → 保留会话取消导航（false）+ 横幅 + pendingRetryRoute', async () => {
+      mockAuthStore.isLoggedIn = true
+      mockAuthStore.access_token = makeJwt(-60)
+      mockRefreshAccessToken.mockRejectedValue(new Error('network down'))
+      mockHandleAuthFailure.mockReturnValue(true) // 瞬时判定（真实实现走 isTransientError）
+
+      setupAndCapture()
+      const to = { path: '/main', meta: {}, fullPath: '/main' }
+      const result = await beforeEachCallback(to, { path: '/' })
+
+      expect(mockHandleAuthFailure).toHaveBeenCalledTimes(1)
+      expect(mockSilentLogout).not.toHaveBeenCalled()
+      expect(result).toBe(false)
+      expect(mockAuthStore.pendingRetryRoute).toBe('/main')
+      expect(mockAuthStore.authInitTransient).toBe(true)
     })
 
     it('真值但非 JWT 的 token 不触发刷新（交由 401 刷新链兜底，行为向后兼容）', async () => {
@@ -786,6 +822,8 @@ describe('Router Guards', () => {
       expect(ElMessage.warning).toHaveBeenCalledWith('请先登录')
     })
 
+    // [P1/A-2] 契约变化：普通 Error（非 AxiosError）→ isTransientError=false → 终态，
+    // 登出走 handleAuthFailure 唯一出口（guards 不再自行 silentLogout）
     it('should redirect to /login on guard error', async () => {
       ;(decodeToken as any).mockReturnValue('valid-token')
       mockAuthStore.isLoggedIn = true
@@ -797,8 +835,64 @@ describe('Router Guards', () => {
 
       const result = await beforeEachCallback({ path: '/main', meta: {} }, { path: '/' })
       expect(result).toBe('/login')
-      expect(mockSilentLogout).toHaveBeenCalled()
+      expect(mockHandleAuthFailure).toHaveBeenCalledTimes(1)
+      expect(mockSilentLogout).not.toHaveBeenCalled()
       expect(ElMessage.error).toHaveBeenCalledWith('登录已过期，请重新登录')
+    })
+
+    // [P1/A-2·验收] 瞬时路径（handleAuthenticated 内 getAuthInfo 抛无 response 的
+    // AxiosError）：silentLogout 0 次、取消导航、横幅 + pendingRetryRoute 置位。
+    // 注：guards.spec 用 mock store（handleAuthFailure 为 mock，瞬时语义以
+    // mockReturnValue(true) 注入）；真实 isTransientError 对 AxiosError 的判定由
+    // stores/auth.spec 与 utils/requestErrors 单测覆盖
+    it('transient auth failure cancels navigation with banner + pendingRetryRoute (zero silentLogout)', async () => {
+      ;(decodeToken as any).mockReturnValue('valid-token')
+      mockAuthStore.isLoggedIn = true
+      mockAuthStore.access_token = 'valid-token'
+      mockAuthStore.authInfo = null
+      const transientErr = Object.assign(new Error('Network Error'), {
+        code: 'ERR_BAD_REQUEST',
+        isAxiosError: true,
+      })
+      mockGetAuthInfo.mockRejectedValueOnce(transientErr)
+      mockHandleAuthFailure.mockReturnValue(true)
+
+      setupAndCapture()
+
+      const to = { path: '/main', meta: {}, fullPath: '/main' }
+      const result = await beforeEachCallback(to, { path: '/' })
+
+      expect(result).toBe(false) // 取消导航
+      expect(mockSilentLogout).not.toHaveBeenCalled()
+      expect(mockHandleAuthFailure).toHaveBeenCalledTimes(1)
+      expect(mockAuthStore.pendingRetryRoute).toBe('/main')
+      expect(mockAuthStore.authInitTransient).toBe(true)
+    })
+
+    // [P1/A-2·验收] initAuthState 瞬时重抛冒泡至最外层 catch：保留会话取消导航。
+    // 现有 :789-801 用例用普通 Error（终态）测不到瞬时路径，此用例补上
+    it('initAuthState transient rethrow cancels navigation via outermost catch (zero silentLogout)', async () => {
+      mockAuthStore.authInitialized = false
+      mockAuthStore.isLoggedIn = false
+      mockAuthStore.access_token = null
+      const transientErr = Object.assign(new Error('Network Error'), {
+        code: 'ERR_NETWORK',
+        isAxiosError: true,
+      })
+      mockInitAuthState.mockRejectedValueOnce(transientErr)
+      mockHandleAuthFailure.mockReturnValue(true) // 瞬时判定（真实实现走 isTransientError）
+
+      setupAndCapture()
+
+      const to = { path: '/main', meta: {}, fullPath: '/main' }
+      const result = await beforeEachCallback(to, { path: '/' })
+
+      expect(result).toBe(false) // 取消导航：首屏由 App.vue 横幅兜底
+      expect(mockSilentLogout).not.toHaveBeenCalled()
+      // 红线1：最外层 catch 亦只调 handleAuthFailure 取布尔（不自行登出、不自行判瞬时）
+      expect(mockHandleAuthFailure).toHaveBeenCalledTimes(1)
+      expect(mockAuthStore.pendingRetryRoute).toBe('/main')
+      expect(mockAuthStore.authInitTransient).toBe(true)
     })
   })
 

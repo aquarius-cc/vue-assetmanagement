@@ -27,6 +27,7 @@
           :auto-upload="false"
           :on-change="handleUploadChange"
           :limit="1"
+          :on-exceed="warnSingleFileExceeded"
           accept=".xlsx,.xls"
           :file-list="fileList"
           class="upload-section"
@@ -132,7 +133,11 @@ import { Upload } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { useBatchImport } from '@/composables/useBatchImport'
 import { usePreviewPagination } from '@/composables/usePreviewPagination'
-import { validationTagType, validationTagText } from '@/utils/batchImportHelpers'
+import {
+  validationTagType,
+  validationTagText,
+  warnSingleFileExceeded,
+} from '@/utils/batchImportHelpers'
 import { applyFailedMapToRows, buildFailedMapByIndex } from '@/utils/batchImport/failedMap'
 import BatchImportGuideCard from '@/components/commoncomponents/BatchImportGuideCard.vue'
 import { downloadExcelTemplate } from '@/utils/batchImport/templateExport'

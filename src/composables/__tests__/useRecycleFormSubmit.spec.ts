@@ -113,7 +113,7 @@ describe('useRecycleFormSubmit', () => {
   })
 
   describe('doSubmit - edit mode', () => {
-    it('calls recycleStore.update with whitelist fields only (F2)', async () => {
+    it('[FR-9-EDIT-CASE] calls recycleStore.update with whitelist fields and recordcode (F2)', async () => {
       const options = createDefaultOptions()
       options.isEditMode = vi.fn(() => true)
       options.currentRecordcode = vi.fn(() => 'RC-001')
@@ -121,8 +121,10 @@ describe('useRecycleFormSubmit', () => {
 
       await doSubmit()
 
+      // [P4/D-6] outasset_recordcode 为后端 read_only 关联字段，已从 update payload 删除
+      // （写入只读字段属语义错误；recordcode 仍是定位键）
       expect(options.recycleStore.update).toHaveBeenCalledWith({
-        outasset_recordcode: 'RC-001',
+        recordcode: 'RC-001',
         recycle_asset_date: '2026-01-01',
         recycle_type: 'normal',
         recycle_asset_description: null,

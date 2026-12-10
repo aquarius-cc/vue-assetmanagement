@@ -6,9 +6,10 @@
 @description
   【R4-04 兜底入口】扫码枪输入或手动粘贴，三态解析：
   1. URL → 正则抽 recordcode 直达
-  2. 纯值 → getAssetByCode(recordcode) 命中即跳
-  3. 未命中 → combineSearch({asset_code}) exact 取其 recordcode 跳
-  两败 warning 不跳。折叠态收窄为图标 + popover。
+  2. 纯值 → getById(recordcode) 命中即跳          ┐ 两态收编 useAssetCodeResolver
+  3. 未命中 → combineSearch({asset_code}) 唯一命中 │ （P3/C-1，与仪表盘告警跳转共用）
+     取其 recordcode 跳                          ┘
+  解析失败（零条/多条）warning 不跳。折叠态收窄为图标 + popover。
 -->
 <template>
   <div class="asset-quick-scan" :class="{ collapsed: isCollapsed }">
@@ -55,13 +56,15 @@ import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Iphone, Search } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { useAssetStore } from '@/stores/assetStore'
 import { useAppStore } from '@/stores/app'
+import { useAssetCodeResolver } from '@/composables/useAssetCodeResolver'
 
 const route = useRoute()
 const router = useRouter()
 const appStore = useAppStore()
-const store = useAssetStore()
+// [P3/C-1] 解析链收编 useAssetCodeResolver（与 DashboardPage 告警跳转共用，DR-1）；
+// store 访问封装于 resolver 内，本组件不再直接依赖 useAssetStore
+const { resolve: resolveAssetCode } = useAssetCodeResolver()
 
 const inputValue = ref('')
 const resolving = ref(false)
@@ -139,32 +142,11 @@ const goToDetail = (recordcode: string) => {
   router.push({ name: 'BasicAssetDetails', query: { code: recordcode } })
 }
 
-// [P1-4] 下列 2 个内部助手为 submit 原逻辑原样下沉，未改任何判断/返回。
-/** 态 2：纯值按 recordcode 直查（命中即跳）——经 assetStore（ID-2：入参实为 recordcode） */
-const tryDirectRecordcodeLookup = async (candidate: string): Promise<boolean> => {
-  const hit = await store.getById(candidate)
-  if (!hit) return false
-  goToDetail(candidate)
-  inputValue.value = ''
-  return true
-}
-
-/** 态 3：未命中 → 按 asset_code 精确组合搜索，取其 recordcode；true=已处理并终止 */
-const tryCombineSearch = async (candidate: string): Promise<boolean> => {
-  const resp = await store.combineSearch({ asset_code: candidate, page_size: 10 })
-  const results = resp?.results ?? []
-  if (results.length === 1) {
-    goToDetail(results[0].recordcode)
-    inputValue.value = ''
-    return true
-  }
-  if (results.length > 1) {
-    ElMessage.warning('匹配到多条资产，请精确输入记录编码')
-    return true
-  }
-  return false
-}
-
+// [P3/C-1] 原 tryDirectRecordcodeLookup / tryCombineSearch 两态助手收编入
+// useAssetCodeResolver（直查命中→入参即 recordcode；组合搜索唯一命中→其 recordcode）。
+// resolver 对「多条/零条」统一返回 null 且不做提示，故此处未解析时直接落兜底文案
+// （原多条专属 warning「匹配到多条资产…」移除：提示收敛到 resolver 调用方单一口径，
+// 避免同一失败双重提示；AssetQuickScan.spec「两败不跳转并 warning」断言的兜底文案不变）。
 const submit = async () => {
   const raw = inputValue.value.trim()
   if (!raw || resolving.value) return
@@ -174,8 +156,12 @@ const submit = async () => {
   resolving.value = true
   try {
     if (candidate) {
-      if (await tryDirectRecordcodeLookup(candidate)) return
-      if (await tryCombineSearch(candidate)) return
+      const resolved = await resolveAssetCode(candidate)
+      if (resolved) {
+        goToDetail(resolved)
+        inputValue.value = ''
+        return
+      }
     }
     ElMessage.warning('未找到对应资产，请确认编码是否正确')
   } catch {

@@ -21,6 +21,7 @@
           :auto-upload="false"
           :on-change="handleFileUpload"
           :limit="1"
+          :on-exceed="warnSingleFileExceeded"
           accept=".xlsx,.xls"
           :file-list="fileList"
           class="upload-section"
@@ -100,6 +101,8 @@ import { ElMessage } from 'element-plus'
 import { Upload } from '@element-plus/icons-vue'
 import { useRouter } from 'vue-router'
 import { useBatchImport } from '@/composables/useBatchImport'
+// [P4/E-7] 单文件越限提示（本地 validationTagType 为存量重复，留账本后续收敛）
+import { warnSingleFileExceeded } from '@/utils/batchImportHelpers'
 import { useDelayedRoute } from '@/composables/useDelayedRoute'
 import type { ValidatedRow } from '@/composables/useBatchImport'
 import { useDepartmentStore, batchCreateDepartments } from '@/stores/departmentStore'

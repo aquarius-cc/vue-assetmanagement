@@ -493,10 +493,19 @@ describe('Format', () => {
       expect(result).toBe('2024-01-15')
     })
 
-    it('parses numeric date string', () => {
-      const result = parseExcelDate('45000')
-      expect(result).not.toBe('未知')
-      expect(result).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    // [P5/F-1] 精确日期断言（原仅正则格式，抓不到 1900 闰年差一天）：
+    // 六值边界经 excelDate.ts 单一真源逐值核算——serial 1 旧实现 new Date(1900,0,0)
+    // 错为 1899-12-31；serial 60 为 Excel 虚构闰日，钳制 1900-02-28（登记偏差不硬编码）
+    it.each([
+      ['1', '1900-01-01'],
+      ['59', '1900-02-28'],
+      ['60', '1900-02-28'], // 虚构 1900-02-29 无法用真实 ISO 日期表示
+      ['61', '1900-03-01'],
+      ['2958465', '9999-12-31'], // Excel 1900 系统最大值
+      ['2958466', '2958466'], // 越界 → 原样返回
+      ['45000', '2023-03-15'], // 现代日期抽样（Excel 常见量级）
+    ])('parses numeric serial %s → %s exactly', (input, expected) => {
+      expect(parseExcelDate(input)).toBe(expected)
     })
 
     it('returns empty string for invalid date', () => {

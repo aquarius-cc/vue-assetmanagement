@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import OutAssetForm from '../OutAssetForm.vue'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { logError } from '@/utils/logger'
 import { ElMessage } from 'element-plus'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 const currentQuery: { value: Record<string, string> } = { value: {} }
 
@@ -278,3 +278,5 @@ describe('OutAssetForm 新增预填（query.asset）', () => {
     expect(mockGetById).not.toHaveBeenCalled()
   })
 })
+
+// [FR-9-EDIT-CASE] 编辑态契约：静态键名由 Python 护栏 E-1~E-4 守护（scripts/check_edit_form_contract.py）

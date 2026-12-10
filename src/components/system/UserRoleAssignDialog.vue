@@ -22,9 +22,9 @@
     destroy-on-close
     @update:model-value="$emit('update:visible', $event)"
   >
-    <div v-loading="loading" class="role-loading">
-      <div v-if="loading" style="min-height: 120px" />
-    </div>
+    <!-- [P4/E-6] v-loading 移入仅加载态渲染的占位 div：旧实现常驻容器 + 内层 min-height
+         在非加载态留白（内容区已 v-if="!loading" 独占，占位 div 仅承担加载态高度与遮罩） -->
+    <div v-if="loading" v-loading="true" class="role-loading" style="min-height: 120px" />
     <template v-if="!loading">
       <div class="role-section">
         <div class="section-title">已分配角色</div>

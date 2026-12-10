@@ -68,7 +68,7 @@ export const storageAPI = {
    * @param data 仓库更新表单数据（需包含 recordcode）
    * @returns 更新后的仓库信息
    */
-  updateStorage: (data: Partial<StorageUpdateForm> & { recordcode?: string }): Promise<Storage> => {
+  updateStorage: (data: Partial<StorageUpdateForm>): Promise<Storage> => {
     const recordcode = data.recordcode
     if (!recordcode) {
       throw new Error('recordcode is required for update')

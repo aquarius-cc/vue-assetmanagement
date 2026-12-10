@@ -305,7 +305,9 @@ const handleDepartmentMove = async (data: {
     ElMessage.success('部门移动成功')
   } catch (error) {
     logError('components/componentsdetails/DepartmentManagement', '部门移动失败:', error)
-    ElMessage.error('部门移动失败')
+    // [P4/E-5] 改 notifyCallerError：AxiosError 由拦截器已提示（只记日志不弹窗），
+    // 业务错误弹一次——消除旧 ElMessage.error + 拦截器双弹
+    notifyCallerError(error, '部门移动失败')
   } finally {
     // 无论成功失败都按服务端状态重建树
     await loadDepartmentTree()

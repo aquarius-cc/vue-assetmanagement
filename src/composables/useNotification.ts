@@ -101,15 +101,24 @@ export function useNotification() {
 
   /**
    * 标记通知为已读
+   * [P2/B-1] REST 为准、本地状态后置：旧实现只走 WS send() 且忽略返回值，本地先置
+   * 已读 → 服务端未收到，刷新后变回未读（NotificationBell 铃铛路径的缺陷；
+   * NotificationList 走 notificationStore.markRead 无此问题）。REST 失败不伪造
+   * 本地已读态；WS 仅作尽力补达，失败不二次弹提示（拦截器已提示）。
    */
-  function markAsRead(notificationId: number) {
+  async function markAsRead(notificationId: number): Promise<void> {
     const n = notifications.value.find((item) => item.id === notificationId)
-    if (n && !n.is_read) {
-      n.is_read = true
-      unreadCount.value = Math.max(0, unreadCount.value - 1)
-      // 通知后端
+    if (!n || n.is_read) return
+    try {
+      await notificationAPI.markRead(notificationId)
+    } catch (err) {
+      // WS 尽力补达：send 失败（未连接）静默——REST 已失败，不再弹第二次提示
       send({ type: 'mark_read', notification_id: notificationId })
+      notifyCallerError(err, '标记已读失败')
+      return
     }
+    n.is_read = true
+    unreadCount.value = Math.max(0, unreadCount.value - 1)
   }
 
   /**

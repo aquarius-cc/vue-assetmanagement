@@ -64,14 +64,22 @@
         </el-form-item>
 
         <!-- 登录按钮 -->
-        <el-form-item class="login-btn-group">
-          <el-button type="primary" class="login-btn" :loading="loading" @click="handleLogin">
-            {{ loading ? '登录中...' : '登录' }}
-          </el-button>
-          <el-button @click="resetForm" class="login-reset">重置</el-button>
-          <el-button type="info" :icon="Connection" @click="testNetwork" class="network-test">
-            网络测试
-          </el-button>
+        <el-form-item class="login-btn-group" label-width="0">
+          <div class="login-actions">
+            <el-button type="primary" class="login-btn" :loading="loading" @click="handleLogin">
+              {{ loading ? '登录中...' : '登录' }}
+            </el-button>
+            <el-button @click="resetForm" class="login-reset">重置</el-button>
+            <el-button
+              v-if="isDev"
+              type="info"
+              :icon="Connection"
+              @click="testNetwork"
+              class="network-test"
+            >
+              网络测试
+            </el-button>
+          </div>
         </el-form-item>
 
         <!-- 登录错误提示：持久显示，直到用户手动关闭 -->
@@ -107,6 +115,8 @@ const router = useRouter()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 const networkStore = useNetworkStore()
+/** 网络测试为 dev-only 调试工具，生产环境不渲染按钮 */
+const isDev = import.meta.env.DEV
 const formRef = ref<FormInstance>()
 const loading = ref(false)
 /** 登录错误提示信息（持久显示，直到用户手动关闭） */
@@ -270,42 +280,23 @@ const resetForm = () => {
 }
 
 const testNetwork = async () => {
-  ElMessage.info('开始网络诊断...')
+  // 单次探测、单条报告：不额外弹 info toast，避免"两条消息"重叠
+  const results = await networkStore.testNetwork()
 
-  const results = {
-    connection: await networkStore.testConnection(),
-    login: await networkStore.testLoginAPI(),
-  }
-
-  // 网络诊断结果已在下方消息中展示
-
-  // 显示诊断结果
   let message = '🔍 网络诊断报告:\n\n'
-  message += `📡 Django服务器连接: ${results.connection.status === 'success' ? '✅ 正常' : '❌ 失败'}\n`
-  const loginIcon =
-    results.login.status === 'success'
-      ? '✅ 正常'
-      : results.login.status === 'skipped'
-        ? '⏭️ 已跳过'
-        : '❌ 失败'
-  message += `🔐 登录接口: ${loginIcon}\n\n`
+  message += `📡 后端 API: ${results.connection.status === 'success' ? '✅ 可达' : '❌ 不可达'} — ${results.connection.message}\n`
+  message += `🔐 登录接口: ${results.login.status === 'success' ? '✅ 正常' : '❌ 异常'} — ${results.login.message}\n`
 
   if (results.login.status === 'error') {
-    message += '❗ 登录接口不存在，解决建议:\n'
-    message += '🔹 启用Mock模式继续开发\n'
-    message += '🔹 创建Django后端API接口\n'
-    message += '🔹 查看控制台获取详细错误信息\n\n'
-    message += '💡 点击下方 "Mock模式" 复选框可启用模拟数据登录'
+    message += '\n❗ 排查建议:\n'
+    message += '🔹 确认后端已启动（python manage.py runserver 0.0.0.0:8000）\n'
+    message += '🔹 确认 .env.development 的 VITE_API_TARGET 指向正确后端地址\n'
+    message += '🔹 若为 404，检查 VITE_API_BASE_URL 前缀与后端路由是否匹配\n'
   }
 
   ElMessage({
     message,
-    type:
-      results.login.status === 'success'
-        ? 'success'
-        : results.login.status === 'skipped'
-          ? 'info'
-          : 'warning',
+    type: results.login.status === 'success' ? 'success' : 'warning',
     duration: 8000,
     showClose: true,
   })
@@ -357,17 +348,30 @@ const handleKeyPress = (event: KeyboardEvent) => {
 
 .login-btn-group {
   width: 100%;
-  text-align: center;
   margin-top: 24px;
+}
+
+.login-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
 }
 
 .login-btn,
 .login-reset,
 .network-test {
-  margin: 0 8px;
-  min-width: 100px;
   border-radius: 8px;
   font-weight: 500;
+}
+
+.login-reset,
+.network-test {
+  flex: 1 1 0;
+}
+
+.login-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .network-test {
@@ -378,6 +382,7 @@ const handleKeyPress = (event: KeyboardEvent) => {
 }
 
 .login-btn {
+  flex: 1 1 100%;
   background: linear-gradient(
     135deg,
     var(--color-primary-light) 0%,
@@ -415,5 +420,18 @@ const handleKeyPress = (event: KeyboardEvent) => {
 .login-error {
   margin-top: 16px;
   border-radius: 8px;
+}
+
+@media (max-width: 360px) {
+  .login-actions {
+    flex-direction: column;
+  }
+
+  .login-btn,
+  .login-reset,
+  .network-test {
+    flex: 0 0 auto;
+    width: 100%;
+  }
 }
 </style>

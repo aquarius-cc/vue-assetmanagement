@@ -5,6 +5,8 @@
  *   - getErrorMessage: 从错误对象提取可读错误消息
  *   - getAxiosStatus: 从错误对象提取 HTTP 状态码
  *   - getAxiosResponseData: 从错误对象提取 Axios 响应数据
+ *   - formatFieldErrors: 字段级错误格式化为 `field: text | field2: text2`
+ *   - extractFieldError: 提取首条字段级错误（去字段前缀）
  *   - showErrorMessage: 统一错误提示（ElMessage.error）
  * @callers
  *   - views/system/AuthUserManage
@@ -16,6 +18,54 @@
 import { isAxiosError, type AxiosError } from 'axios'
 import { ElMessage } from 'element-plus'
 import { logError } from '@/utils/logger'
+
+/**
+ * 嵌套错误值递归展开为 `路径: 首条消息`（DRF 3.18 起 many=True 错误为 index-keyed dict）。
+ * 自 api/request.ts 迁入，行为逐字不变（DR-4 工具归一）。
+ */
+function flattenFieldMsgs(key: string, value: unknown, out: string[]): void {
+  if (Array.isArray(value)) {
+    out.push(`${key}: ${String(value[0])}`)
+    return
+  }
+  if (value !== null && typeof value === 'object') {
+    for (const [childKey, childValue] of Object.entries(value as Record<string, unknown>)) {
+      flattenFieldMsgs(`${key}.${childKey}`, childValue, out)
+    }
+    return
+  }
+  out.push(`${key}: ${String(value)}`)
+}
+
+/**
+ * 字段级错误格式化：data 键下 `{field: msgs}` → `field: text | field2: text2`。
+ * 自 api/request.ts 迁入，行为逐字不变（DR-4 工具归一）。
+ */
+export function formatFieldErrors(fieldErrors: unknown): string | null {
+  if (!fieldErrors || typeof fieldErrors !== 'object' || Array.isArray(fieldErrors)) return null
+  const entries = Object.entries(fieldErrors as Record<string, unknown>)
+  if (entries.length === 0) return null
+  const parts: string[] = []
+  for (const [field, msgs] of entries) flattenFieldMsgs(field, msgs, parts)
+  return parts.length > 0 ? parts.join(' | ') : null
+}
+
+/**
+ * 提取首条字段级错误并去掉 `字段: ` 前缀，用于单字段精确提示。
+ * 兼容数组、嵌套（many=True index dict）、`password`/`old_password` 等任意键。
+ */
+export function extractFieldError(fieldErrors: unknown): string | null {
+  if (!fieldErrors || typeof fieldErrors !== 'object' || Array.isArray(fieldErrors)) return null
+  const parts: string[] = []
+  for (const [field, msgs] of Object.entries(fieldErrors as Record<string, unknown>)) {
+    flattenFieldMsgs(field, msgs, parts)
+    if (parts.length > 0) break
+  }
+  if (parts.length === 0) return null
+  const first = parts[0]
+  const idx = first.indexOf(': ')
+  return idx >= 0 ? first.slice(idx + 2) : first
+}
 
 /**
  * [M-21/S6] 组件/视图层统一错误类型守卫（唯一入口）。

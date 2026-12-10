@@ -5,6 +5,7 @@
  *   - AuthUserCreateForm/AuthUserUpdateForm: 认证用户表单接口
  *   - AuthUser: 认证用户基础接口
  *   - LoginForm/AuthInfo/LoginRequest/LoginResponse: 登录相关接口
+ *   - ChangePasswordRequest/ChangePasswordForm/PasswordChangeResult: 修改密码相关接口
  *   - LogoutResponse: 认证响应接口
  *   - AuthUserQueryParams: 认证用户查询参数
  *   - AuthUserListResponse: 认证用户列表响应接口
@@ -158,8 +159,33 @@ export interface LoginResponse {
   }
 }
 
-// [HR-04] 已删除 ResetPasswordRequest、ResetPasswordResponse 类型
-// 原因：后端 /auth/reset-password/ 和 /auth/change-password/ 端点已无效，前端对应方法已删除
+// 修改密码相关类型
+// 说明：后端 /auth/change-password/ 端点已无效，改密统一走 PUT /auth/profile/
+// （UserProfileUpdateSerializer 的 password + old_password 字段）。
+
+/** 修改密码请求（confirmPassword 仅前端校验，不提交） */
+export interface ChangePasswordRequest {
+  /** 原密码 */
+  old_password: string
+  /** 新密码 */
+  password: string
+}
+
+/** 修改密码表单（含前端确认密码） */
+export interface ChangePasswordForm extends ChangePasswordRequest {
+  /** 确认新密码（仅前端使用） */
+  confirmPassword: string
+}
+
+/** 修改密码结果 */
+export interface PasswordChangeResult {
+  /** 是否成功 */
+  success: boolean
+  /** 结果消息（成功提示或错误原因） */
+  message: string
+  /** true = 拦截器/会话流程已提示，调用方不得再弹 */
+  notified: boolean
+}
 
 /**
  * 退出登录响应接口
