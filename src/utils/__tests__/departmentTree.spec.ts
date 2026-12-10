@@ -5,6 +5,7 @@ import {
   findDepartmentNode,
   getSubtreeHeight,
   isDepartmentInSubtree,
+  sumSubtreeEmployees,
 } from '../departmentTree'
 
 function node(
@@ -110,6 +111,43 @@ describe('isDepartmentInSubtree', () => {
   it('兄弟节点与无关编码不命中', () => {
     expect(isDepartmentInSubtree(d1_1, 'D1-2')).toBe(false)
     expect(isDepartmentInSubtree(rootNode, 'NOPE')).toBe(false)
+  })
+})
+
+describe('sumSubtreeEmployees', () => {
+  /** 带员工数的节点夹具（DepartmentTreeNode 继承 Department，employee_count 可选） */
+  function countedNode(code: string, count: number, children: DepartmentTreeNode[] = []) {
+    return { ...node(code, null, children), employee_count: count }
+  }
+
+  it('叶子节点返回自身员工数', () => {
+    expect(sumSubtreeEmployees(countedNode('D1', 5))).toBe(5)
+  })
+
+  it('员工数缺省按 0 计', () => {
+    // 既有 node() 夹具不带 employee_count
+    expect(sumSubtreeEmployees(d1_2)).toBe(0)
+  })
+
+  it('子树求和 = 自身 + 全部后代（多层递归）', () => {
+    // ROOT(1) → D1-1(2) → D1-1-1(3)；D1-2(4)
+    const subtree = countedNode('ROOT', 1, [
+      countedNode('D1-1', 2, [countedNode('D1-1-1', 3)]),
+      countedNode('D1-2', 4),
+    ])
+    expect(sumSubtreeEmployees(subtree)).toBe(1 + 2 + 3 + 4)
+  })
+
+  it('employee_count 为 0 与缺省同语义（|| 0 归一）', () => {
+    const zero = countedNode('Z', 0)
+    const missing = node('M', null)
+    expect(sumSubtreeEmployees(zero)).toBe(0)
+    expect(sumSubtreeEmployees(zero)).toBe(sumSubtreeEmployees(missing))
+  })
+
+  it('空 children 数组不进入递归', () => {
+    const subtree = countedNode('X', 7, [])
+    expect(sumSubtreeEmployees(subtree)).toBe(7)
   })
 })
 

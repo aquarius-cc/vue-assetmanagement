@@ -54,3 +54,14 @@ export const getSubtreeHeight = (node: DepartmentTreeNode): number => {
   if (!node.children?.length) return 0
   return 1 + Math.max(...node.children.map((child) => getSubtreeHeight(child)))
 }
+
+/**
+ * 递归计算子树人员总数（含全部后代部门）
+ * 单源收口（第6批 A-66）：原 DepartmentTree.vue / DepartmentInfoCard.vue 各持一份
+ * 同构递归实现，统一引用本函数。
+ * @param node 子树根节点
+ * @returns 人员总数（node.employee_count + 全部后代 employee_count；缺省按 0）
+ */
+export const sumSubtreeEmployees = (node: DepartmentTreeNode): number =>
+  (node.employee_count || 0) +
+  (node.children ?? []).reduce((sum, child) => sum + sumSubtreeEmployees(child), 0)

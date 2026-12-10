@@ -17,6 +17,7 @@
 import { isApiError } from '@/utils/errorHandler'
 import type { AxiosError } from 'axios'
 import { logError } from '@/utils/logger'
+import { settleWithConcurrency } from '@/utils/concurrency'
 
 /** 失败项：包含原始数据和具体错误信息 */
 export interface FailedItem<T> {
@@ -112,25 +113,26 @@ export async function submitBatch<T extends object>(
   options: SubmitBatchOptions<T>,
 ): Promise<SubmitBatchResult<T>> {
   const { entityName, idField, concurrency = 5 } = options
-  const batchSize = concurrency
+
+  // [第6批 A-66/G-④] 分批循环收口至 utils/concurrency 单源（全批结算语义不变：
+  // 失败不中断后续批次）。outcomes 按输入索引保序 → failedItems 为索引序
+  //（原实现随完成时序乱序；调用方 useBatchImport 经 buildFailedMapFromIds 按 id
+  // 建 Map，不依赖顺序，已核实）。logError 文案与 extractErrorMessage 归一原样保留。
+  const outcomes = await settleWithConcurrency(dataList, concurrency, createFn)
+
   let successCount = 0
   const failedItems: FailedItem<T>[] = []
-
-  for (let i = 0; i < dataList.length; i += batchSize) {
-    const batch = dataList.slice(i, i + batchSize)
-    const promises = batch.map(async (item) => {
-      try {
-        await createFn(item)
-        successCount++
-      } catch (error) {
-        const errorMsg = extractErrorMessage(error)
-        const idValue = String(item[idField] ?? 'unknown')
-        logError('utils/SubmitBatch', `[${entityName}] 创建失败 (ID: ${idValue}): ${errorMsg}`)
-        failedItems.push({ item, error: errorMsg })
-      }
-    })
-    await Promise.all(promises)
-  }
+  outcomes.forEach((outcome, index) => {
+    const item = dataList[index]
+    if (outcome.ok) {
+      successCount++
+      return
+    }
+    const errorMsg = extractErrorMessage(outcome.error)
+    const idValue = String(item[idField] ?? 'unknown')
+    logError('utils/SubmitBatch', `[${entityName}] 创建失败 (ID: ${idValue}): ${errorMsg}`)
+    failedItems.push({ item, error: errorMsg })
+  })
 
   return { successCount, failedItems }
 }
