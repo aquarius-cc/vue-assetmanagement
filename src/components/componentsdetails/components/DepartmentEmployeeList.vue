@@ -206,7 +206,7 @@
  *   - handleBatchDelete: 批量删除处理方法
  *   - tableRef: 表格组件引用，用于调用 clearSelection
  */
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { User, Plus, Upload, Sort, Delete } from '@element-plus/icons-vue'
@@ -219,6 +219,9 @@ import { useDepartmentEmployeeActions } from '@/composables/useDepartmentEmploye
 import { PAGE_SIZE_OPTIONS } from '@/utils/pagination'
 import { logError } from '@/utils/logger'
 import { notifyCallerError } from '@/utils/errorHandler'
+import { collectSubtreeCodes } from '@/utils/departmentTree'
+import { mapWithConcurrency, DEFAULT_CONCURRENCY } from '@/utils/concurrency'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 // ==================== Props ====================
 
@@ -292,21 +295,13 @@ const paginatedData = computed(() => {
 
 // ==================== 方法定义 ====================
 
-/**
- * 从部门树中提取所有部门编码（递归）
- * @param nodes 部门树节点
- * @returns 部门编码数组
- */
-const extractAllDepartmentCodes = (nodes: DepartmentTreeNode[]): string[] => {
-  const codes: string[] = []
-  for (const node of nodes) {
-    codes.push(node.department_code)
-    if (node.children?.length) {
-      codes.push(...extractAllDepartmentCodes(node.children))
-    }
-  }
-  return codes
-}
+// ==================== 请求序号守卫 ====================
+
+// [第6批 性能①] 仅最新请求的响应可写状态：筛选变化/部门切换重放请求时，
+// 旧响应（含旧错误与旧 loading 关闭）迟到不得覆盖新结果。范式同 usePagedList [M-14]，
+// 生命周期归本组件（onBeforeUnmount 失效化，DepartmentManagement 非 keep-alive 已核实）。
+const loadSeq = createRequestSequence()
+onBeforeUnmount(() => loadSeq.invalidate())
 
 /**
  * 加载部门人员列表
@@ -314,6 +309,10 @@ const extractAllDepartmentCodes = (nodes: DepartmentTreeNode[]): string[] => {
  * Store 层已处理排序和数组类型安全
  *
  * 特殊处理：根部门（isRoot=true）时，递归获取所有子部门的人员
+ * [第6批 性能①] 编码收集收口 utils/departmentTree::collectSubtreeCodes（A-67 双实现消除）；
+ * 并发拉取经 mapWithConcurrency 限流 DEFAULT_CONCURRENCY（原 Promise.all 无上限，
+ * 部门 50+ 首屏并发 50+ 请求占满浏览器连接）。fail-fast 语义 = 现状 Promise.all，
+ * 本批不改（单部门失败仍整批抛出，由下方 catch 统一提示）。
  *
  * 筛选功能：
  * - 根据 filterStatus 值筛选人员状态
@@ -321,6 +320,7 @@ const extractAllDepartmentCodes = (nodes: DepartmentTreeNode[]): string[] => {
  * - 筛选条件通过 queryParams 传递给后端 API
  */
 const loadEmployeeList = async () => {
+  const mySeq = loadSeq.next()
   try {
     isLoading.value = true
 
@@ -331,12 +331,13 @@ const loadEmployeeList = async () => {
     }
 
     if (props.isRoot && props.departmentTree.length > 0) {
-      // 根部门：获取所有子部门的人员
-      const allCodes = extractAllDepartmentCodes(props.departmentTree)
-      // 并发获取所有部门人员（携带筛选参数）
-      const allEmployees = await Promise.all(
-        allCodes.map((code) => getDepartmentEmployees(code, queryParams)),
+      // 根部门：获取所有子部门的人员（编码收集单源 + 并发限流）
+      const allCodes = props.departmentTree.flatMap((node) => collectSubtreeCodes(node))
+      const allEmployees = await mapWithConcurrency(allCodes, DEFAULT_CONCURRENCY, (code) =>
+        getDepartmentEmployees(code, queryParams),
       )
+      // 过期响应：被更新请求取代，跳过状态写回（A 在途切 B，B 先回 A 后回 → 列表 = B）
+      if (!loadSeq.isCurrent(mySeq)) return
       // 合并所有人员并去重（根据 employee_jobcode）
       const employeeMap = new Map<string, EmployeeExtended>()
       allEmployees.flat().forEach((emp) => {
@@ -344,10 +345,13 @@ const loadEmployeeList = async () => {
       })
       employeeList.value = Array.from(employeeMap.values())
     } else {
-      // 普通部门：仅获取当前部门人员（携带筛选参数）
-      employeeList.value = await getDepartmentEmployees(props.departmentCode, queryParams)
+      const employees = await getDepartmentEmployees(props.departmentCode, queryParams)
+      if (!loadSeq.isCurrent(mySeq)) return
+      employeeList.value = employees
     }
   } catch (error) {
+    // 过期响应（含旧错误）：跳过日志与提示，loading 由最新请求负责
+    if (!loadSeq.isCurrent(mySeq)) return
     logError(
       'components/componentsdetails/components/DepartmentEmployeeList',
       '加载人员列表失败:',
@@ -356,7 +360,10 @@ const loadEmployeeList = async () => {
     // [M-RC-09] 单出口：AxiosError 由拦截器已提示，仅非 AxiosError 弹一次
     notifyCallerError(error, '加载人员列表失败')
   } finally {
-    isLoading.value = false
+    // 过期请求不得关闭最新请求的 loading（isLoading 由最新请求的结算负责）
+    if (loadSeq.isCurrent(mySeq)) {
+      isLoading.value = false
+    }
   }
 }
 
