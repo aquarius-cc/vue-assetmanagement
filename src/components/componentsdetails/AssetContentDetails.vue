@@ -11,7 +11,7 @@
   - stores/assetStore: 资产数据管理
   - components/commoncomponents/SmartListContainer: 数据管理容器
   - components/commoncomponents/CommonList: 列表展示组件
-  - components/commoncomponents/StatusTag: 状态标签组件
+  - components/commoncomponents/AssetListCell: 四类自定义列单元格单源（G-④ 收口）
 -->
 <template>
   <div class="asset-details-root">
@@ -35,23 +35,23 @@
           @child-delete="handleDelete"
           @child-detail="handleDetail"
         >
+          <!-- [第6批 G-④/A-68] 四插槽收口 AssetListCell 单源（原内联 StatusTag/AssetTypeTag/
+               getContractCode/常数1 各写一份 → kind 判别单行） -->
           <template #asset_current_status="{ row }">
-            <StatusTag v-if="row.asset_current_status" :status="row.asset_current_status" />
-            <span v-else class="status-empty">—</span>
+            <AssetListCell kind="status" :row="row" />
           </template>
 
           <template #asset_type_name="{ row }">
-            <!-- 【A-9】数据源为 AssetListSerializer 反规范输出的 asset_type_name（分类名称） -->
-            <AssetTypeTag :type-name="row.asset_type_name" />
+            <AssetListCell kind="type" :row="row" />
           </template>
 
           <template #contract_code="{ row }">
-            <span>{{ getContractCode(row.contract_code || '') }}</span>
+            <AssetListCell kind="contract" :row="row" />
           </template>
 
           <!-- 【D-2】实物数量 = 渲染常数 1，与行数据无关 -->
           <template #physical_quantity>
-            <span>1</span>
+            <AssetListCell kind="quantity" :row="{} as AssetDetail" />
           </template>
         </GroupedAssetTable>
       </template>
@@ -89,23 +89,22 @@
             @delete="handleDelete"
             @selection-change="slotProps.handleSelectionChange"
           >
+            <!-- [第6批 G-④/A-68] 四插槽收口 AssetListCell 单源（与分组分支同源） -->
             <template #asset_current_status="{ row }">
-              <StatusTag v-if="row.asset_current_status" :status="row.asset_current_status" />
-              <span v-else class="status-empty">—</span>
+              <AssetListCell kind="status" :row="row" />
             </template>
 
             <template #asset_type_name="{ row }">
-              <!-- 【A-9】数据源为 AssetListSerializer 反规范输出的 asset_type_name（分类名称） -->
-              <AssetTypeTag :type-name="row.asset_type_name" />
+              <AssetListCell kind="type" :row="row" />
             </template>
 
             <template #contract_code="{ row }">
-              <span>{{ getContractCode(row.contract_code || '') }}</span>
+              <AssetListCell kind="contract" :row="row" />
             </template>
 
             <!-- 【D-2】实物数量 = 渲染常数 1，与行数据无关 -->
             <template #physical_quantity>
-              <span>1</span>
+              <AssetListCell kind="quantity" :row="{} as AssetDetail" />
             </template>
           </CommonList>
 
@@ -150,9 +149,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import SmartListContainer from '@/components/commoncomponents/SmartListContainer.vue'
 import CommonList from '@/components/commoncomponents/CommonList.vue'
 import GroupedAssetTable from '@/components/GroupedAssetTable.vue'
-import AssetTypeTag from '@/components/commoncomponents/AssetTypeTag.vue'
+import AssetListCell from '@/components/commoncomponents/AssetListCell.vue'
 import SearchBar from '@/components/commoncomponents/SearchBar.vue'
-import StatusTag from '@/components/commoncomponents/StatusTag.vue'
 import type { TableColumn } from '@/types/list'
 import type { SmartListContainerExpose } from '@/types/common'
 import { useAssetListConfig } from '@/composables/useAssetListConfig'
@@ -273,14 +271,6 @@ if (props.enableGrouping) {
     },
     { immediate: false },
   )
-}
-
-// ===== 辅助函数 =====
-const getContractCode = (contract: unknown): string => {
-  if (typeof contract === 'object' && contract !== null && 'contract_code' in contract) {
-    return String((contract as { contract_code: string }).contract_code || '-')
-  }
-  return typeof contract === 'string' ? contract || '-' : '-'
 }
 
 // ===== 表格列配置 =====

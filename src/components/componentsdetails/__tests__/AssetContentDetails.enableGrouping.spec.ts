@@ -19,6 +19,8 @@
  */
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 const {
   mockRemoveBatch,
@@ -792,3 +794,121 @@ function grantRoleForEdit(): void {
 async function wrapperTick(wrapper: { vm: { $nextTick: () => Promise<void> } }): Promise<void> {
   await wrapper.vm.$nextTick()
 }
+
+// ===== [第6批 G-④/A-68] AssetListCell 单源收口：分组槽等价 + 源码锁 =====
+
+/**
+ * 分组桩扩展为四插槽全转发（原仅 asset_current_status）：使类型/合同/数量 kind
+ * 在分组路径（GAT $slots 透传语义）下真实求值，与平铺路径做四类单元格等价断言。
+ */
+const GroupedAssetTableStubAllSlots = {
+  name: 'GroupedAssetTable',
+  props: ['detailColumns', 'initialSnapshot'],
+  methods: {
+    search: mockGroupedSearch,
+    refresh: mockGroupedRefresh,
+    captureSession: mockCaptureSession,
+  },
+  computed: {
+    childRows(): AssetDetail[] {
+      return activeChildRows
+    },
+  },
+  template: `<div class="grouped">
+    <div v-for="(row, i) in childRows" :key="i" class="grouped-child-row">
+      <slot name="asset_current_status" :row="row" />
+      <slot name="asset_type_name" :row="row" />
+      <slot name="contract_code" :row="row" />
+      <slot name="physical_quantity" />
+    </div>
+  </div>`,
+}
+
+describe('AssetContentDetails · AssetListCell 单源收口（G-④）', () => {
+  /** 以四插槽全转发桩替换分组桩（仅本 describe 内生效） */
+  const mountGroupedAllSlots = () =>
+    mount(AssetContentDetails, {
+      props: { enableGrouping: true },
+      global: {
+        ...globalMount,
+        plugins: [rowProvider, pinia],
+        stubs: { ...globalMount.stubs, GroupedAssetTable: GroupedAssetTableStubAllSlots },
+      },
+    })
+
+  it('分组路径：四 kind 单元格经 AssetListCell 渲染（状态/分类/合同/数量）', () => {
+    activeChildRows = [
+      {
+        ...ROWS[0],
+        asset_type_name: '笔记本电脑',
+        contract_code: { contract_code: 'HT-001' },
+      },
+    ] as AssetDetail[]
+    const wrapper = mountGroupedAllSlots()
+    const row = wrapper.find('.grouped-child-row')
+
+    // status：真值 → StatusTag 实例化（在库）
+    expect(row.findAllComponents(StatusTag)).toHaveLength(1)
+    expect(row.text()).toContain('在库')
+    // type：AssetTypeTag 渲染分类名
+    expect(row.text()).toContain('笔记本电脑')
+    // contract：对象形态取 contract_code 字段
+    expect(row.text()).toContain('HT-001')
+    // quantity：常数 1（【D-2】）
+    expect(row.findAll('span').some((s) => s.text() === '1')).toBe(true)
+  })
+
+  it('分组路径：缺状态行渲染 — 占位且零 Invalid status 告警（v-if 语义保留）', () => {
+    activeChildRows = [
+      { ...ROWS[1], asset_code: 'G9', asset_current_status: undefined as unknown as string },
+    ] as AssetDetail[]
+    const wrapper = mountGroupedAllSlots()
+    const row = wrapper.find('.grouped-child-row')
+
+    expect(row.findAllComponents(StatusTag)).toHaveLength(0)
+    expect(row.find('.status-empty').exists()).toBe(true)
+    expect(row.find('.status-empty').text()).toBe('—')
+    expect(mockLogWarn).not.toHaveBeenCalledWith(
+      expect.any(String),
+      expect.stringContaining('Invalid status'),
+    )
+  })
+
+  it('两路径四类单元格等价：同夹具下平铺与分组渲染文本一致（数量恒 1）', () => {
+    const flatRow = { ...ROWS[0], asset_type_name: '笔记本电脑', contract_code: 'HT-FLAT' }
+    activeRows = [flatRow] as AssetDetail[]
+    activeChildRows = [{ ...flatRow, asset_code: 'ZC001' }] as AssetDetail[]
+
+    const flat = mountDetails()
+    const grouped = mountGroupedAllSlots()
+
+    // 平铺：状态/分类/合同/数量四单元格
+    expect(flat.findAllComponents(StatusTag)).toHaveLength(1)
+    expect(flat.text()).toContain('笔记本电脑')
+    expect(flat.text()).toContain('HT-FLAT')
+    expect(flat.findAll('.status-empty')).toHaveLength(0)
+
+    // 分组：同夹具同文本（单源等价）
+    const row = grouped.find('.grouped-child-row')
+    expect(row.findAllComponents(StatusTag)).toHaveLength(1)
+    expect(row.text()).toContain('笔记本电脑')
+    expect(row.text()).toContain('HT-FLAT')
+    expect(row.text()).toContain('1')
+  })
+
+  it('源码锁：AssetContentDetails 内 <AssetListCell 恰 8 次（两分支各 4），内联 StatusTag/AssetTypeTag/getContractCode 各 0 次', () => {
+    const src = readFileSync(
+      join(dirname(expect.getState().testPath ?? ''), '..', 'AssetContentDetails.vue'),
+      'utf8',
+    )
+    // 模板内 <AssetListCell 使用恰 8 次（分组 4 + 平铺 4；import 行不带 < 前缀不计）
+    const cellUses = src.match(/<AssetListCell\b/g) ?? []
+    expect(cellUses).toHaveLength(8)
+    // 内联渲染元素清零（标签形态锁；注释中的迁移说明提及符号名不计——
+    // 正则锚定代码形态：模板标签 < / 函数调用 ( / const 声明）
+    expect(src).not.toMatch(/<StatusTag\b/)
+    expect(src).not.toMatch(/<AssetTypeTag\b/)
+    expect(src).not.toMatch(/getContractCode\s*\(/)
+    expect(src).not.toMatch(/const\s+getContractCode/)
+  })
+})
