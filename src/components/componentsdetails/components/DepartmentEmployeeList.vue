@@ -379,6 +379,11 @@ const resetFilters = () => {
   // 清空批量选择状态（切换部门后原选择数据已失效）
   tableRef.value?.clearSelection()
   selectedRows.value = []
+  // [P5-1] 清空旧部门数据：部门 watch 触发加载前即清空，新部门加载失败时
+  // 不残留旧部门列表（fail-fast 语义保持：单部门失败整批抛出，列表 = 空）。
+  // 仅部门 watch（departmentCode/isRoot/departmentTree 变化）经过本函数；
+  // handleStatusFilterChange 不经过 → 筛选加载失败保留旧列表不动。
+  employeeList.value = []
 }
 
 /**

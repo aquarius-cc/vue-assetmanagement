@@ -181,6 +181,7 @@ const processNodes = (
   source: DepartmentTreeNode[],
   prevProcessed: DepartmentTreeNode[] | null,
   prevSource: DepartmentTreeNode[] | null,
+  memo: WeakMap<DepartmentTreeNode, number>,
 ): DepartmentTreeNode[] => {
   const next = source.map((node, index) => {
     const prev = prevProcessed?.[index] ?? null
@@ -188,7 +189,7 @@ const processNodes = (
 
     // 子树先行递归：子数组引用不变是复用的必要条件
     const nextChildren = node.children?.length
-      ? processNodes(node.children, prev?.children ?? null, prevSrc?.children ?? null)
+      ? processNodes(node.children, prev?.children ?? null, prevSrc?.children ?? null, memo)
       : node.children
 
     const reusable =
@@ -198,14 +199,19 @@ const processNodes = (
       shallowEqualExceptChildren(node, prevSrc) &&
       nextChildren === prev.children
 
-    if (reusable) return prev
+    // 复用分支：prev.employee_count 为上一轮处理后值（已含子树求和），直接登记进
+    // memo 即可（值未变，无需重算）；P5-2 摊还第 3 静态点。
+    if (reusable) {
+      memo.set(node, prev.employee_count ?? 0)
+      return prev
+    }
 
     return {
       ...node,
       label: node.department_name,
       value: node.department_code,
-      // 递归人员总数（含所有子部门）——utils 单源
-      employee_count: sumSubtreeEmployees(node),
+      // 递归人员总数（含所有子部门）——utils 单源 + memo 摊还（P5-2）
+      employee_count: sumSubtreeEmployees(node, memo),
       children: nextChildren,
     }
   })
@@ -234,7 +240,10 @@ let cachedSource: DepartmentTreeNode[] | null = null
  * el-tree 不触发 setData；任一值变 → 新数组（仅受影响子树重建）。
  */
 const treeData = computed(() => {
-  const next = processNodes(props.data, cachedProcessed, cachedSource)
+  // 每次求值新建 memo（P5-2 摊还）：节点级缓存随本轮 computed 生效，
+  // 避免跨轮陈旧——源树整体替换时旧 memo 不再命中，仅同轮内重复求和摊还。
+  const memo = new WeakMap<DepartmentTreeNode, number>()
+  const next = processNodes(props.data, cachedProcessed, cachedSource, memo)
   cachedProcessed = next
   cachedSource = props.data
   return next

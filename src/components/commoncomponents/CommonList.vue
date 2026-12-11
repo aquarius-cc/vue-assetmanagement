@@ -356,11 +356,17 @@ const applySelectedKeys = async (trigger: 'keys' | 'rows') => {
   }
 }
 
+// [P5-3 契约注记] selectedKeys watch 保留 deep：本组件生产零调用方传 selectedKeys
+// （全仓 grep 核实；唯一生产调用点 GroupedAssetTable.vue → GACT 自持受控选中），
+// 保留 deep 以兼容未来调用方就地 mutate 数组的场景（浅 watch 漏触发真因：getter
+// 返回同一引用 → Object.is 相等 → 不回调；Vue 3 Proxy 本身可追踪索引/length 变更）。
+// 对照：GACT 两 watch 已去 deep（生产唯一调用方恒整体替换，见其 P5-3 契约注记）。
 watch(
   () => props.selectedKeys,
   () => applySelectedKeys('keys'),
   { deep: true },
 )
+// props.data 维持非深：列表数据整体替换语义（分页/筛选恒产新数组）
 watch(
   () => props.data,
   () => applySelectedKeys('rows'),

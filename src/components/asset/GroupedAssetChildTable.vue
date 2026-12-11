@@ -213,8 +213,16 @@ const dataColFixed = (col: TableColumn): 'left' | undefined =>
     ? 'left'
     : undefined
 
-/** el-table 行键：asset_code（与现状 selection 键一致） */
-const getRowKey = (row: AssetDetail): string => row.asset_code ?? ''
+/**
+ * 勾选键提取（P5-3 哨兵统一）：asset_code 空/缺省 → undefined（无行标识）。
+ * utils/tableSelection 对 undefined 键天然兼容（buildContext :55 跳过 /
+ * applyAllRows :86 强制 false / applySymmetricDiff :127 continue），零改动。
+ * 信念集与 sync 均以本函数为键源；getRowKey 仅 :row-key 渲染用（空串哨兵）。
+ */
+const getSelectionKey = (row: AssetDetail): string | undefined => row.asset_code || undefined
+
+/** el-table 行键：asset_code（仅 :row-key 渲染；空串哨兵与勾选键源解耦） */
+const getRowKey = (row: AssetDetail): string => getSelectionKey(row) ?? ''
 
 /** 层级序号：组内全局序（跨页连贯），页内偏移 = (currentPage-1)*pageSize + $index */
 const hierarchicalIndex = (indexInPage: number): string =>
@@ -247,7 +255,7 @@ const applySelectedKeys = async (trigger: 'keys' | 'rows'): Promise<void> => {
       table,
       props.rows,
       props.selectedKeys ?? [],
-      getRowKey,
+      getSelectionKey,
       lastAppliedKeys,
       trigger,
     )
@@ -262,23 +270,34 @@ const handleSelectionChange = (rows: AssetDetail[]): void => {
   // [第6批 性能③] 非同步窗口：用户手动勾选 → 以实际选中行刷新信念集
   lastAppliedKeys.clear()
   rows.forEach((row) => {
-    const key = getRowKey(row)
-    if (key !== '') lastAppliedKeys.add(key)
+    // P5-3：键源与 sync 一致（getSelectionKey，undefined = 无行标识不入信念集）
+    const key = getSelectionKey(row)
+    if (key !== undefined) lastAppliedKeys.add(key)
   })
+  // 回抛语义不变：仍为行对象数组（父 GroupedAssetTable 按行重建选中态），签名不动
   emit('selection-change', rows)
 }
 
 // [第6批 性能③] 拆合并 watch（原 [rows, selectedKeys] 单 watch 无法区分触发源）：
 // rows 翻页替换 → 'rows' 全量置位；selectedKeys 外部变更 → 'keys' 对称差最小化。
+// [P5-3 去 deep 契约] 两 watch 均去 deep（浅 watch 漏触发真因：getter 返回同一引用
+// → 新旧值 Object.is 相等 → 不回调；Vue 3 Proxy 本身可追踪数组索引/length 变更）：
+// - rows：useGroupChildrenCache.ts:143-146 覆盖式替换（items 新数组、Map 整替、
+//   childrenOf 新引用）→ 浅 watch 恒可捕获。
+// - selectedKeys：生产唯一调用方 GroupedAssetTable 经 useGroupedAssetSelection
+//   恒整体替换 selectedCodes（:74/97/102）→ 浅 watch 恒可捕获。
+//   ⚠️ 未来新增就地 mutate 调用方（push/splice/索引赋值同一数组）须恢复 deep
+//   或改父组件整体替换，否则信念集陈旧（登记 BF-226 已知边界②）。
+//   对照：CommonList.vue:359-363 selectedKeys watch 保留 deep（生产零调用方，
+//   兼容就地变更）。
 watch(
   () => props.rows,
   () => applySelectedKeys('rows'),
-  { deep: true, immediate: true },
+  { immediate: true },
 )
 watch(
   () => props.selectedKeys,
   () => applySelectedKeys('keys'),
-  { deep: true },
 )
 
 // 首屏兜底：immediate watch 在 setup 阶段执行时 tableRef 仍为 null（与 CommonList

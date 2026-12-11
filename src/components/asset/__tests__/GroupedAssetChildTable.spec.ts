@@ -365,4 +365,77 @@ describe('GroupedAssetChildTable · 受控勾选差集（性能③）', () => {
     expect((call[0] as AssetDetail).asset_code).toBe('ZC003')
     expect(call[1]).toBe(true)
   })
+
+  // ===== [P5-3] 空 asset_code 行哨兵统一（分触发源断言，终稿锁定） =====
+  // keys：tableSelection.ts:127 continue → 零 toggle，信念集不含该键；
+  // rows：:86 显式 toggleRowSelection(row, false, true) → 恰好 1 次强制取消。
+  const ROWS_EMPTY_KEY = [
+    { recordcode: 'RC-E1', asset_code: '' },
+    { recordcode: 'RC-E2', asset_code: 'ZC009' },
+  ] as AssetDetail[]
+
+  it('P5-3 空 asset_code 行 · keys 触发源：零 toggle（:127 continue）', async () => {
+    isolate()
+    const wrapper = mountChild({ props: { rows: ROWS_EMPTY_KEY, selectedKeys: [] } })
+    await flushTick(wrapper)
+    const toggle = stubMethods.toggleRowSelection
+    toggle.mockClear() // 隔离首屏 'rows' 全量置位（含空键行强制 false 的 1 次）
+
+    // 新 selectedKeys 数组引用（内容仍空）→ 'keys' 触发源（去 deep 后浅 watch
+    // 靠引用不等捕获——生产唯一调用方恒整体替换的契约面）
+    await wrapper.setProps({ selectedKeys: [] })
+    await flushTick(wrapper)
+
+    // 空键行在 applySymmetricDiff :127 被 continue → 零 toggle
+    expect(toggle).not.toHaveBeenCalled()
+  })
+
+  it('P5-3 空 asset_code 行 · rows 触发源：恰好 1 次强制 false（:86）', async () => {
+    isolate()
+    const wrapper = mountChild({ props: { rows: ROWS_EMPTY_KEY, selectedKeys: [] } })
+    await flushTick(wrapper)
+    const toggle = stubMethods.toggleRowSelection
+    toggle.mockClear() // 隔离首屏全量置位
+
+    // 同内容新数组 → 'rows' 触发源（rows watch 去 deep 后靠引用不等捕获）
+    await wrapper.setProps({ rows: [...ROWS_EMPTY_KEY] })
+    await flushTick(wrapper)
+
+    // applyAllRows :86 对每行显式置位：空键行 key===undefined → false（恰 1 次），
+    // ZC009 行不在期望中 → 亦 false（共 2 次；空键行那条断言第二参 false/第三参 true）
+    expect(toggle).toHaveBeenCalledTimes(2)
+    const emptyKeyCall = toggle.mock.calls.find((c) => (c[0] as AssetDetail).asset_code === '')
+    expect(emptyKeyCall).toBeDefined()
+    expect(emptyKeyCall![1]).toBe(false) // 强制取消
+    expect(emptyKeyCall![2]).toBe(true) // ignoreSelectable 恒 true
+  })
+
+  it('P5-3 同对象新数组恰一次 rows 同步（去 deep 后引用不等仍捕获）', async () => {
+    isolate()
+    const wrapper = mountChild({ props: { selectedKeys: ['ZC001'] } })
+    await flushTick(wrapper)
+    const toggle = stubMethods.toggleRowSelection
+    toggle.mockClear()
+
+    // 行对象同一、数组新引用 → rows watch（浅）触发一次 → 全量置位 2 行
+    await wrapper.setProps({ rows: [...ROWS] })
+    await flushTick(wrapper)
+
+    expect(toggle).toHaveBeenCalledTimes(2) // ZC001 true + ZC002 false（全量显式）
+  })
+
+  it('P5-3 深层字段变更不额外同步（rows watch 去 deep 后不触发）', async () => {
+    isolate()
+    const wrapper = mountChild({ props: { rows: ROWS, selectedKeys: [] } })
+    await flushTick(wrapper)
+    const toggle = stubMethods.toggleRowSelection
+    toggle.mockClear()
+
+    // 就地改行内深层字段（同一数组引用、同一行对象引用）→ 两 watch 均不触发
+    //（rows 去 deep：引用相等不回调；selectedKeys 未变）→ 零 toggle
+    ;(ROWS[0] as Record<string, unknown>).asset_name = '深层改名'
+    await flushTick(wrapper)
+
+    expect(toggle).not.toHaveBeenCalled()
+  })
 })

@@ -263,3 +263,45 @@ describe('DepartmentEmployeeList · 普通部门参数透传', () => {
     expect(getDepartmentEmployeesMock).toHaveBeenCalledWith('D001', { status: 'active' })
   })
 })
+
+// ===== [P5-1] 部门切换失败清空旧数据（终稿锁定：A 有数据 → 切 B 且 B 失败 → 长度 0） =====
+
+describe('DepartmentEmployeeList · P5-1 部门切换失败清空', () => {
+  it('A 有数据 → 切 B 且 B 失败 → employeeList 长度 0（resetFilters 清空，不残留旧部门）', async () => {
+    getDepartmentEmployeesMock.mockImplementation(async (code: string) => {
+      if (code === 'DEPT-B') throw new Error('B 加载失败')
+      return [emp('EMP-A1')]
+    })
+
+    const wrapper = mountComponent({ departmentCode: 'DEPT-A', departmentName: 'A' })
+    await flushPromises()
+    expect(internals(wrapper).employeeList).toHaveLength(1) // A 有数据
+
+    // 切 B：watch 触发 resetFilters（清空 employeeList）→ loadEmployeeList(B) 失败
+    await wrapper.setProps({ departmentCode: 'DEPT-B', departmentName: 'B' })
+    await flushPromises()
+
+    // B 失败不写回 + resetFilters 已清空 → 列表为空（旧部门数据不残留）
+    expect(internals(wrapper).employeeList).toHaveLength(0)
+    // fail-fast 语义保持：失败经 notifyCallerError 单出口弹一次
+    expect(elMessageErrorMock).toHaveBeenCalled()
+  })
+
+  it('对照：筛选加载失败保留旧列表（handleStatusFilterChange 不经过 resetFilters）', async () => {
+    getDepartmentEmployeesMock.mockResolvedValue([emp('EMP-001')])
+
+    const wrapper = mountComponent({ departmentCode: 'D001', departmentName: '部门1' })
+    await flushPromises()
+    expect(internals(wrapper).employeeList).toHaveLength(1)
+
+    // 筛选加载失败：handleStatusFilterChange 只重置 currentPage 再 load，
+    // 不经过 resetFilters → 失败后旧列表保留（与部门切换清空语义不同）
+    getDepartmentEmployeesMock.mockRejectedValueOnce(new Error('筛选加载失败'))
+    const vm = internals(wrapper)
+    vm.filterStatus = 'active'
+    vm.handleStatusFilterChange()
+    await flushPromises()
+
+    expect(internals(wrapper).employeeList).toHaveLength(1) // 旧列表保留
+  })
+})

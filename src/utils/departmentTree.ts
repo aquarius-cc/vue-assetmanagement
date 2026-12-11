@@ -60,8 +60,19 @@ export const getSubtreeHeight = (node: DepartmentTreeNode): number => {
  * 单源收口（第6批 A-66）：原 DepartmentTree.vue / DepartmentInfoCard.vue 各持一份
  * 同构递归实现，统一引用本函数。
  * @param node 子树根节点
+ * @param memo 可选缓存（第6批 P5-2 摊还）：同一节点重复求和直接命中，避免 O(n·h) 全量重建。
+ *             不传时行为与现状逐字节等价（DepartmentInfoCard 单源路径保持 O(n)）。
  * @returns 人员总数（node.employee_count + 全部后代 employee_count；缺省按 0）
  */
-export const sumSubtreeEmployees = (node: DepartmentTreeNode): number =>
-  (node.employee_count || 0) +
-  (node.children ?? []).reduce((sum, child) => sum + sumSubtreeEmployees(child), 0)
+export const sumSubtreeEmployees = (
+  node: DepartmentTreeNode,
+  memo?: WeakMap<DepartmentTreeNode, number>,
+): number => {
+  const cached = memo?.get(node)
+  if (cached !== undefined) return cached
+  const total =
+    (node.employee_count || 0) +
+    (node.children ?? []).reduce((sum, child) => sum + sumSubtreeEmployees(child, memo), 0)
+  memo?.set(node, total)
+  return total
+}

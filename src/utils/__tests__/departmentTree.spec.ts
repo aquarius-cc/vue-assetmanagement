@@ -149,6 +149,46 @@ describe('sumSubtreeEmployees', () => {
     const subtree = countedNode('X', 7, [])
     expect(sumSubtreeEmployees(subtree)).toBe(7)
   })
+
+  // ===== P5-2 memo 差分（摊还缓存正确性）=====
+
+  it('memo 冷启动：首次求和写入缓存且与无 memo 结果相等', () => {
+    const subtree = countedNode('ROOT', 1, [
+      countedNode('D1-1', 2, [countedNode('D1-1-1', 3)]),
+      countedNode('D1-2', 4),
+    ])
+    const memo = new WeakMap<DepartmentTreeNode, number>()
+    // 冷：memo 未命中，走全量递归并写缓存
+    expect(sumSubtreeEmployees(subtree, memo)).toBe(1 + 2 + 3 + 4)
+    // 热：同节点再求和直接命中缓存，结果不变
+    expect(sumSubtreeEmployees(subtree, memo)).toBe(1 + 2 + 3 + 4)
+    // 无 memo 路径（A-66 单源）结果恒等
+    expect(sumSubtreeEmployees(subtree)).toBe(1 + 2 + 3 + 4)
+  })
+
+  it('memo 热缓存：改节点自身员工数后热 memo 返回旧值、无 memo 返回新值（缓存语义锚点）', () => {
+    // memo 为节点级缓存：首轮递归即对 root 及全部后代写入缓存（含 leaf），
+    // 改任一已缓存节点的 employee_count 后，热 memo 仍命中旧值——摊还语义锚点。
+    const root = countedNode('ROOT', 1, [countedNode('D1-1', 2, [countedNode('D1-1-1', 3)])])
+    const memo = new WeakMap<DepartmentTreeNode, number>()
+    expect(sumSubtreeEmployees(root, memo)).toBe(1 + 2 + 3)
+
+    // 就地改根节点自身员工数（同一节点对象；leaf 亦已入缓存，改任一已缓存节点同效）
+    root.employee_count = 10
+
+    // 热 memo：root 缓存已含旧值 → 仍返回旧和（同轮内不重算）
+    expect(sumSubtreeEmployees(root, memo)).toBe(1 + 2 + 3)
+    // 无 memo：每次全量递归 → 返回新和（证明差异来自缓存而非求和逻辑）
+    expect(sumSubtreeEmployees(root)).toBe(10 + 2 + 3)
+    // 新键（未入缓存的节点）→ 正常求和写入
+    const fresh = countedNode('FRESH', 5)
+    expect(sumSubtreeEmployees(fresh, memo)).toBe(5)
+  })
+
+  it('memo 可选参数缺省：不传 memo 行为与旧签名逐字节等价', () => {
+    const subtree = countedNode('ROOT', 1, [countedNode('D1-1', 2, [countedNode('D1-1-1', 3)])])
+    expect(sumSubtreeEmployees(subtree)).toBe(6)
+  })
 })
 
 describe('getSubtreeHeight', () => {

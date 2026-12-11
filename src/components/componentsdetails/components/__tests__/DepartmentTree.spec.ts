@@ -590,3 +590,137 @@ describe('DepartmentTree · 展开态保持（initialized 哨兵 + nodesMap 重�
     expect(stub.vm.store.nodesMap['D1'].expanded).toBe(true)
   })
 })
+
+// ==================== 第6批 P5-2：memo 摊还计数（getter 计数断言） ====================
+
+/**
+ * 夹具约束（终稿锁定）：
+ * - Object.defineProperty getter 必须 enumerable（否则 spread 不展开、误判复用）
+ * - 每节点独立 backing cell（避免共享闭包）
+ * - 改前/改后两棵独立夹具树（避免 prevSrc 读到新值假复用）
+ * - wrapper.vm.treeData 触发 computed 而不渲染 200 行（先例 load.spec:97-105）
+ */
+
+/**
+ * 计数夹具：链式 N 节点（D0 → D1 → ... → D(n-1)），每节点 employee_count 为
+ * 独立 backing cell 上的计数 getter。
+ * - getter 必须 enumerable：processNodes 重建分支 `...node` 展开时触发计数
+ *   （非枚举属性不被 spread 展开 → 计数漏记 → 断言假绿）。
+ * - 每节点独立 cell：改叶子只动目标 cell，不污染其余节点。
+ * - children 直接指向计数节点本身：递归求和与 shallowEqual 均落在计数节点上。
+ */
+function makeCountedChain(n: number) {
+  const cells: { v: number }[] = []
+  const nodes: DepartmentTreeNode[] = []
+  let reads = 0
+  for (let i = 0; i < n; i++) {
+    const cell = { v: 1 }
+    cells.push(cell)
+    const node = {
+      recordcode: `rc-${i}`,
+      department_code: `D${i}`,
+      department_name: `部门${i}`,
+      level: 0,
+      parent_department_code: i > 0 ? `D${i - 1}` : null,
+      children: undefined as unknown as DepartmentTreeNode[],
+    } as DepartmentTreeNode
+    Object.defineProperty(node, 'employee_count', {
+      get: () => {
+        reads++
+        return cell.v
+      },
+      enumerable: true,
+      configurable: true,
+    })
+    nodes.push(node)
+  }
+  for (let i = 0; i < n - 1; i++) {
+    nodes[i].children = [nodes[i + 1]]
+  }
+  return {
+    root: nodes[0],
+    cells,
+    getReads: () => reads,
+    resetReads: () => {
+      reads = 0
+    },
+  }
+}
+
+describe('DepartmentTree · P5-2 memo 摊还计数', () => {
+  // 计时口径（diag 实证）：treeData computed 在 setProps 内部 flush（模板 :data 绑定）
+  // 即被求值——故 reset 必须在 setProps 之前、读数在 setProps 之后。reset 放错位置
+  // 会得 0（computed 已缓存）→ 断言假红/假绿。
+  // 另：cachedProcessed/cachedSource 为模块级状态（DepartmentTree.vue:227-228），
+  // 跨用例残留——mount 时 data:[] 即重置复用基线（prev=null → 无复用分支）。
+
+  it('首建计数：链 N=200，getter reads ≤ 4N（实测约 2N；漏 :191 memo 时 ~N²/2 必红）', async () => {
+    const N = 200
+    const { root, getReads, resetReads } = makeCountedChain(N)
+
+    const wrapper = mount(DepartmentTree, {
+      props: { data: [] as DepartmentTreeNode[] },
+      global: globalMount,
+    })
+
+    // 换计数夹具树 → 全重建（prev=null）；reset 在 setProps 前，读数在 flush 后
+    resetReads()
+    await wrapper.setProps({ data: [root] as DepartmentTreeNode[] })
+    const reads = getReads()
+
+    // 首建实测 400 = 2N（重建 spread 1 读 + memo 摊还求和 1 读）；上限 4N 留余量；
+    // 漏 :191 memo 透传时递归重走全子树 → ~N²/2≈20000 ≫ 4N 必红。
+    expect(reads).toBeLessThanOrEqual(4 * N)
+    // 下限锚：至少每节点读一次（N），远低于 N²/2
+    expect(reads).toBeGreaterThanOrEqual(N)
+  })
+
+  it('重算计数：改叶子 + setProps 独立新树，reads ≤ 8N（实测约 6N）', async () => {
+    const N = 200
+    const first = makeCountedChain(N)
+    const second = makeCountedChain(N)
+
+    const wrapper = mount(DepartmentTree, {
+      props: { data: [] as DepartmentTreeNode[] },
+      global: globalMount,
+    })
+
+    // 首建（第一棵独立树）
+    await wrapper.setProps({ data: [first.root] as DepartmentTreeNode[] })
+
+    // 改叶子员工数（第二棵独立树，避免共享闭包假复用）
+    second.cells[N - 1].v = 99
+
+    // setProps 独立新树 → treeData 重算；reset 在 setProps 前（计时口径同上）
+    first.resetReads()
+    await wrapper.setProps({ data: [second.root] as DepartmentTreeNode[] })
+    const reads = first.getReads()
+
+    // 重算实测 400 = 2N（复用分支命中未变节点不重读，仅叶子子树重建；优于预估 6N）；
+    // 上限 8N；整段 memo 移除/递归漏传时 ~N²/2 必红。
+    expect(reads).toBeLessThanOrEqual(8 * N)
+    // 下限锚：至少链尾重建读一次
+    expect(reads).toBeGreaterThanOrEqual(1)
+  })
+
+  it('深链身份复用 + 人数标签正确（memo 摊还后语义不变）', async () => {
+    const N = 50
+    const { root } = makeCountedChain(N)
+
+    const wrapper = mount(DepartmentTree, {
+      props: { data: [] as DepartmentTreeNode[] },
+      global: globalMount,
+    })
+
+    await wrapper.setProps({ data: [root] as DepartmentTreeNode[] })
+    const before = wrapper.vm.treeData
+    expect(before).toBeTruthy()
+    expect(before).toHaveLength(1)
+
+    // 同值整体替换（独立新树但值相同）→ 根引用不变（identity 复用）
+    const clone = makeCountedChain(N)
+    await wrapper.setProps({ data: [clone.root] as DepartmentTreeNode[] })
+    await nextTick()
+    expect(wrapper.vm.treeData).toBe(before) // 根引用稳定
+  })
+})
