@@ -114,14 +114,17 @@ export function useAssetInfoCards(assetDetail: Ref<AssetDetail | null>) {
   // ===== 录入人信息卡片 =====
   const entryPersonCard = computed<InfoCardConfig>(() => {
     const person = assetDetail.value?.asset_entry_person
+    // [批次2/M2] 快照兜底：嵌套员工为空（SET_NULL 删除员工后）时姓名/工号回退快照列，
+    // 卡片仍可见（入库人追溯不丢失）；对齐 applicant/manager 卡片范式。
+    const snapshotName = assetDetail.value?.asset_entry_person_name_snapshot
+    const snapshotJobcode = assetDetail.value?.asset_entry_person_jobcode_snapshot
+    const name = person?.employee_name || snapshotName
+    const jobcode = person?.employee_jobcode || snapshotJobcode
     return {
       title: '录入人信息',
       icon: 'User',
-      visible: !!person,
-      fields: [
-        [{ label: '录入人工号', value: person?.employee_jobcode }],
-        [{ label: '录入人姓名', value: person?.employee_name }],
-      ],
+      visible: !!(person || jobcode || name),
+      fields: [[{ label: '录入人工号', value: jobcode }], [{ label: '录入人姓名', value: name }]],
     }
   })
 

@@ -170,6 +170,22 @@ describe('useAssetInfoCards', () => {
     expect(cardWithout.value.visible).toBe(false)
   })
 
+  it('should show entryPersonCard from snapshot when asset_entry_person is deleted', () => {
+    const assetDetail = ref(
+      createMockAsset({
+        asset_entry_person: undefined,
+        asset_entry_person_name_snapshot: '入库人快照名',
+        asset_entry_person_jobcode_snapshot: 'SN-EP',
+      }),
+    )
+    const { entryPersonCard } = useAssetInfoCards(assetDetail)
+    expect(entryPersonCard.value.visible).toBe(true)
+    const jobcodeField = entryPersonCard.value.fields[0].find((f) => f.label === '录入人工号')
+    const nameField = entryPersonCard.value.fields[1].find((f) => f.label === '录入人姓名')
+    expect(jobcodeField?.value).toBe('SN-EP')
+    expect(nameField?.value).toBe('入库人快照名')
+  })
+
   it('should show applicantCard only when asset_applicant exists', () => {
     const withApplicant = ref(createMockAsset())
     const { applicantCard: cardWith } = useAssetInfoCards(withApplicant)
