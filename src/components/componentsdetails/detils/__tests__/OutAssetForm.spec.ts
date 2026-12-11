@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { reactive } from 'vue'
 import OutAssetForm from '../OutAssetForm.vue'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { logError } from '@/utils/logger'
@@ -7,7 +8,9 @@ import { ElMessage } from 'element-plus'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-const currentQuery: { value: Record<string, string> } = { value: {} }
+// [BF-225/Step 2] reactive query：宿主无 key <router-view> 复用实例时
+// watch(() => route.query.code) 需响应式对象才能触发（P4/C-5 复位链路）。
+const currentQuery = reactive<Record<string, string | undefined>>({})
 
 const {
   mockPush,
@@ -34,7 +37,7 @@ const {
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: currentQuery.value }),
+  useRoute: () => ({ query: currentQuery }),
   useRouter: () => ({ push: mockPush, back: mockBack, go: mockGo }),
 }))
 
@@ -93,6 +96,9 @@ const stubs = {
       validate(cb: (v: boolean) => void) {
         cb(true)
       },
+      // [BF-225/Step 2] reactive query 触发 watch 复位分支需要（P4/C-5）
+      clearValidate() {},
+      resetFields() {},
     },
   },
   'el-form-item': { template: '<div class="el-form-item"><slot /></div>' },
@@ -144,7 +150,7 @@ function mountForm() {
 describe('OutAssetForm 编辑提交', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    currentQuery.value = {}
+    for (const k of Object.keys(currentQuery)) delete currentQuery[k]
     mockGetById.mockResolvedValue(null)
     mockUpdate.mockResolvedValue({})
     mockCreate.mockResolvedValue({})
@@ -153,7 +159,7 @@ describe('OutAssetForm 编辑提交', () => {
   })
 
   it('编辑提交 payload 使用 store 期望的 recordcode 主键', async () => {
-    currentQuery.value = { code: 'OUT001' }
+    Object.assign(currentQuery, { code: 'OUT001' })
     mockGetById.mockResolvedValue({
       outasset_code: 'OUT001',
       outasset_number: 1,
@@ -186,7 +192,7 @@ describe('OutAssetForm 编辑提交', () => {
   })
 
   it('[B-34] 提交失败：AxiosError 不直弹后端原文，收编 notifyCallerError + logError', async () => {
-    currentQuery.value = { code: 'OUT001' }
+    Object.assign(currentQuery, { code: 'OUT001' })
     mockGetById.mockResolvedValue({
       outasset_code: 'OUT001',
       outasset_number: 1,
@@ -237,7 +243,7 @@ describe('OutAssetForm 编辑提交', () => {
 describe('OutAssetForm 新增预填（query.asset）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    currentQuery.value = {}
+    for (const k of Object.keys(currentQuery)) delete currentQuery[k]
     mockAssetGetById.mockResolvedValue(null)
     mockAssetGetByName.mockResolvedValue([])
     mockGetFuzzySearch.mockResolvedValue({ results: [] })
@@ -245,7 +251,7 @@ describe('OutAssetForm 新增预填（query.asset）', () => {
   })
 
   it('query.asset 存在时按 recordcode 加载资产并预填编码与名称', async () => {
-    currentQuery.value = { asset: 'REC-001' }
+    Object.assign(currentQuery, { asset: 'REC-001' })
     mockAssetGetById.mockResolvedValue({
       recordcode: 'REC-001',
       asset_code: 'ASSET-IT-AT001-20260101-0001',
@@ -261,7 +267,7 @@ describe('OutAssetForm 新增预填（query.asset）', () => {
   })
 
   it('query.asset 指向不存在的资产时提示并保持表单为空', async () => {
-    currentQuery.value = { asset: 'NO-SUCH' }
+    Object.assign(currentQuery, { asset: 'NO-SUCH' })
     mockAssetGetById.mockResolvedValue(null)
     mountForm()
     await flushPromises()
@@ -270,12 +276,109 @@ describe('OutAssetForm 新增预填（query.asset）', () => {
   })
 
   it('无 query.asset 且非编辑模式时不触发资产加载', async () => {
-    currentQuery.value = {}
+    for (const k of Object.keys(currentQuery)) delete currentQuery[k]
     mountForm()
     await flushPromises()
 
     expect(mockAssetGetById).not.toHaveBeenCalled()
     expect(mockGetById).not.toHaveBeenCalled()
+  })
+})
+
+describe('OutAssetForm query 复位（P4/C-5）', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    for (const k of Object.keys(currentQuery)) delete currentQuery[k]
+    mockGetById.mockResolvedValue(null)
+    mockUpdate.mockResolvedValue({})
+    mockAssetGetByName.mockResolvedValue([])
+    mockGetFuzzySearch.mockResolvedValue({ results: [] })
+  })
+
+  it('query.code 从编辑态切回新增（{code:A}→{}）：标题复位 + 表单清空', async () => {
+    // 先加载编辑数据，确认编辑态
+    Object.assign(currentQuery, { code: 'OUT001' })
+    mockGetById.mockResolvedValue({
+      outasset_code: 'OUT001',
+      outasset_number: 5,
+      outasset_applicant_jobcode: 'J001',
+      outasset_manager_jobcode: 'J002',
+      outasset_date: '2026-01-01',
+      return_date: '',
+      outasset_type: 'OUT',
+      outasset_using_location: 'LOC',
+      outasset_description: 'desc',
+      outasset_name: 'name',
+      outasset_applicant_name: 'applicant',
+      outasset_manager_name: 'manager',
+      asset_recordcode: 'REC-001',
+    })
+    const wrapper = mountForm()
+    await flushPromises()
+    // 编辑态标题
+    expect(wrapper.html()).toContain('出库资产编辑')
+
+    // [P4/C-5] 宿主无 key <router-view>：query.code 消失 → watch 触发复位分支
+    for (const k of Object.keys(currentQuery)) delete currentQuery[k]
+    await flushPromises()
+    await flushPromises()
+
+    // 标题复位为新增
+    expect(wrapper.html()).toContain('出库资产录入')
+    expect(wrapper.html()).not.toContain('出库资产编辑')
+
+    // [BF-225] 卸载防跨用例泄漏：beforeEach 修改共享 reactive query 会触发遗留组件 watch
+    wrapper.unmount()
+  })
+
+  it('query.code 编辑态间切换（A→B）：重新加载新 recordcode 数据', async () => {
+    Object.assign(currentQuery, { code: 'OUT001' })
+    mockGetById.mockResolvedValue({
+      outasset_code: 'OUT001',
+      outasset_number: 1,
+      outasset_applicant_jobcode: 'J001',
+      outasset_manager_jobcode: 'J002',
+      outasset_date: '2026-01-01',
+      return_date: '',
+      outasset_type: 'OUT',
+      outasset_using_location: 'LOC',
+      outasset_description: '',
+      outasset_name: '',
+      outasset_applicant_name: '',
+      outasset_manager_name: '',
+      asset_recordcode: 'REC-001',
+    })
+    const wrapper = mountForm()
+    await flushPromises()
+    expect(mockGetById).toHaveBeenCalledWith('OUT001')
+
+    // code 变化 → watch 触发 loadEditData('OUT002')
+    mockGetById.mockResolvedValue({
+      outasset_code: 'OUT002',
+      outasset_number: 2,
+      outasset_applicant_jobcode: 'J003',
+      outasset_manager_jobcode: 'J004',
+      outasset_date: '2026-02-01',
+      return_date: '',
+      outasset_type: 'OUT',
+      outasset_using_location: 'LOC2',
+      outasset_description: '',
+      outasset_name: '',
+      outasset_applicant_name: '',
+      outasset_manager_name: '',
+      asset_recordcode: 'REC-002',
+    })
+    Object.assign(currentQuery, { code: 'OUT002' })
+    await flushPromises()
+    await flushPromises()
+
+    // 断言调用参数（不依赖精确次数——共享 reactive query 下遗留组件可能累积调用）
+    expect(mockGetById).toHaveBeenCalledWith('OUT002')
+    const calledCodes = mockGetById.mock.calls.map((c) => c[0])
+    expect(calledCodes).toContain('OUT001')
+    expect(calledCodes).toContain('OUT002')
+
+    wrapper.unmount()
   })
 })
 

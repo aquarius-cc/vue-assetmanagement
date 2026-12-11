@@ -532,4 +532,61 @@ describe('DepartmentTree · 展开态保持（initialized 哨兵 + nodesMap 重�
     expect(stub.vm.store.nodesMap['D1'].expanded).toBe(false)
     expect(stub.vm.store.nodesMap['D2'].expanded).toBe(true)
   })
+
+  // [BF-225/Step 2] 补例 5：结构变化面（P4-7/P5-2 收口锚）——
+  // 新增/删除中间层节点后：受影响子树重建（新根引用）、无关子树复用（旧根引用）、
+  // 展开态经信念集重放不丢失（setData 重建 nodesMap 的修复点）。
+  it('结构变化：删除中间层节点 D11 → D1 子树重建、D2 复用、顶层展开态保持', async () => {
+    const wrapper = mountTree()
+    const before = treeDataProp(wrapper)
+
+    // 删除 D1 的唯一子节点 D11（结构变化 → D1 子数组引用变 → D1 重建）
+    const shrunk = cloneTree()
+    shrunk[0].children = []
+    await wrapper.setProps({ data: shrunk })
+    await settle()
+
+    const after = treeDataProp(wrapper)
+    expect(after).not.toBe(before) // 结构变化 → 新根
+    expect(after[0]).not.toBe(before[0]) // D1 子级变化 → D1 重建
+    expect(after[1]).toBe(before[1]) // D2 无变化 → 引用复用（根引用稳定面）
+    // 展开态保持：顶层 D1/D2 初始化信念集重放后仍展开
+    const stub = treeStub(wrapper)
+    expect(stub.vm.store.nodesMap['D1'].expanded).toBe(true)
+    expect(stub.vm.store.nodesMap['D2'].expanded).toBe(true)
+  })
+
+  it('结构变化：新增中间层节点 → 受影响子树重建、手动展开态经重放保持', async () => {
+    const wrapper = mountTree()
+    const before = treeDataProp(wrapper)
+
+    // 手动展开 D11（登记信念集）
+    await wrapper.findAll('.expand-toggle')[1].trigger('click')
+    const stub = treeStub(wrapper)
+    expect(stub.vm.store.nodesMap['D11'].expanded).toBe(true)
+
+    // D1 下新增中间层节点 D12（结构变化 → D1 子数组引用变 → D1 重建）
+    const grown = cloneTree()
+    grown[0].children = [
+      ...(grown[0].children ?? []),
+      {
+        recordcode: 'R12',
+        department_code: 'D12',
+        department_name: '测试部',
+        level: 1,
+        parent_department_code: 'D1',
+        employee_count: 0,
+      },
+    ] as unknown as DepartmentTreeNode[]['children']
+    await wrapper.setProps({ data: grown })
+    await settle()
+
+    const after = treeDataProp(wrapper)
+    expect(after).not.toBe(before) // 结构变化 → 新根
+    expect(after[0]).not.toBe(before[0]) // D1 重建
+    expect(after[1]).toBe(before[1]) // D2 无变化 → 引用复用
+    // 展开态保持：D11 在信念集中 → nodesMap 重建后重放恢复
+    expect(stub.vm.store.nodesMap['D11'].expanded).toBe(true)
+    expect(stub.vm.store.nodesMap['D1'].expanded).toBe(true)
+  })
 })

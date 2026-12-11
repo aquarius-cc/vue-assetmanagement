@@ -30,9 +30,9 @@
           <CommonList
             :data="slotProps.data"
             :loading="slotProps.loading"
-            v-model:current-page="slotProps.currentPage"
-            v-model:page-size="slotProps.pageSize"
-            v-model:search="slotProps.search"
+            :current-page="slotProps.currentPage"
+            :page-size="slotProps.pageSize"
+            :search="slotProps.search"
             :total="slotProps.total"
             :columns="columns"
             :enable-search="true"

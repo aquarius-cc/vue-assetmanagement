@@ -2,6 +2,8 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { AxiosError } from 'axios'
+import { ElMessage } from 'element-plus'
 vi.mock('element-plus', () => ({
   ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
   ElMessageBox: { confirm: vi.fn(() => Promise.resolve('confirm')) },
@@ -178,5 +180,62 @@ describe('DepartmentManagement · 拖拽落点持久化（BF-203）', () => {
     expect(sortDepartmentsMock).toHaveBeenCalledTimes(2)
     expect(sortDepartmentsMock.mock.calls[0][0]).toHaveLength(100)
     expect(sortDepartmentsMock.mock.calls[1][0]).toHaveLength(50)
+  })
+})
+
+// [BF-225/Step 2] 补例 4：拖拽失败错误提示单出口（P4/E-5 / M-RC-09）
+// AxiosError 已由拦截器提示 → 仅记日志不弹窗；普通 Error → ElMessage.error 恰一次。
+// 消除旧 ElMessage.error + 拦截器双弹（P4/M13 根因）。
+describe('DepartmentManagement · 拖拽失败错误单出口（P4/E-5）', () => {
+  beforeEach(() => {
+    moveDepartmentMock.mockClear()
+    sortDepartmentsMock.mockClear()
+    getDepartmentTreeMock.mockClear()
+    vi.mocked(ElMessage.error).mockClear()
+  })
+
+  const makeAxiosError = (): AxiosError =>
+    new AxiosError('Request failed', 'ERR_BAD_REQUEST', undefined as never, undefined, {
+      status: 400,
+      data: null,
+      statusText: 'Bad Request',
+      headers: {},
+      config: {} as never,
+    })
+
+  it('AxiosError 失败：ElMessage.error 0 次（拦截器已提示，不双弹）', async () => {
+    moveDepartmentMock.mockRejectedValueOnce(makeAxiosError())
+    const wrapper = mountPage()
+    const tree = wrapper.findComponent({ name: 'DepartmentTree' })
+    tree.vm.$emit('move', {
+      department_code: 'D2',
+      parent_department_code: 'D1',
+      parent_changed: true,
+      sort_items: SORT_ITEMS,
+    })
+    await flushPromises()
+    await flushPromises()
+
+    expect(moveDepartmentMock).toHaveBeenCalled()
+    expect(vi.mocked(ElMessage.error)).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('普通 Error 失败：ElMessage.error 恰 1 次（业务错误弹一次）', async () => {
+    moveDepartmentMock.mockRejectedValueOnce(new Error('网络异常'))
+    const wrapper = mountPage()
+    const tree = wrapper.findComponent({ name: 'DepartmentTree' })
+    tree.vm.$emit('move', {
+      department_code: 'D2',
+      parent_department_code: 'D1',
+      parent_changed: true,
+      sort_items: SORT_ITEMS,
+    })
+    await flushPromises()
+    await flushPromises()
+
+    expect(moveDepartmentMock).toHaveBeenCalled()
+    expect(vi.mocked(ElMessage.error)).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
   })
 })

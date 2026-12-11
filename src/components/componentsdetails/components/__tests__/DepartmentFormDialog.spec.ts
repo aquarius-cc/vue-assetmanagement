@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Department, DepartmentTreeNode } from '@/types/department'
+import { ElMessage } from 'element-plus'
 vi.mock('element-plus', () => ({
   ElMessage: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
   ElMessageBox: { confirm: vi.fn(() => Promise.resolve('confirm')) },
@@ -264,5 +265,71 @@ describe('DepartmentFormDialog · sort_order 载荷与禁用（BF-204）', () =>
 
     const editWrapper = mountForSubmit('edit')
     expect(editWrapper.findComponent({ name: 'ElInputNumber' }).props('disabled')).toBe(false)
+  })
+})
+
+// ==================== [BF-225/Step 2] 补例 8：校验失败不弹全局错（P4/E-2） ====================
+// 旧实现 validate() 无 catch：EP validate() 对校验失败 reject → 被当「操作失败」
+// 弹全局错误。修复：validate().catch(() => false) 显式吞掉判 false，校验失败直接 return。
+const RejectingFormStub = {
+  name: 'ElForm',
+  props: ['model', 'rules'],
+  methods: { validate: () => Promise.reject(new Error('field required')) },
+  template: '<form><slot /></form>',
+}
+
+const mountForRejectingValidate = (type: 'edit' | 'create') =>
+  mount(Component, {
+    props: {
+      visible: true,
+      type,
+      editDepartment: type === 'edit' ? (L0 as unknown as Department) : undefined,
+      departmentTree: TREE,
+    },
+    global: {
+      plugins: [createPinia()],
+      stubs: {
+        'el-dialog': { template: '<div><slot /><slot name="footer" /></div>' },
+        'el-form': RejectingFormStub,
+        'el-form-item': { template: '<div><slot /></div>' },
+        'el-input': { template: '<div />' },
+        'el-input-number': InputNumberStub,
+        'el-tree-select': TreeSelectStub,
+        'el-button': { template: '<button><slot /></button>' },
+      },
+    },
+  })
+
+describe('DepartmentFormDialog · 校验失败不弹全局错（P4/E-2）', () => {
+  beforeEach(() => {
+    mockCreate.mockClear()
+    mockUpdate.mockClear()
+    mockMove.mockClear()
+    vi.mocked(ElMessage.error).mockClear()
+  })
+
+  it('校验失败（validate reject）：ElMessage.error 0 次，不调 create/update', async () => {
+    const wrapper = mountForRejectingValidate('create')
+    // 点击「确定」触发 handleSubmit（button[1] = 确定，button[0] = 取消）
+    await wrapper.findAll('button')[1].trigger('click')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // 校验失败被 catch(() => false) 吞掉 → 早退，不弹全局错误
+    expect(vi.mocked(ElMessage.error)).not.toHaveBeenCalled()
+    // 也不进入提交链（create 不被调用）
+    expect(mockCreate).not.toHaveBeenCalled()
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('校验失败（编辑模式）：同样不弹全局错误、不调 update', async () => {
+    const wrapper = mountForRejectingValidate('edit')
+    await wrapper.findAll('button')[1].trigger('click')
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(vi.mocked(ElMessage.error)).not.toHaveBeenCalled()
+    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(mockMove).not.toHaveBeenCalled()
   })
 })

@@ -173,4 +173,50 @@ describe('AssetLogsView', () => {
     expect(elMessageError).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('暂无状态日志记录')
   })
+
+  // [BF-225/Step 2] 补例 7a：错误态「重试」按钮复用 loadTimeline（P4/E-4 三态分离）——
+  // 首次失败进错误态，点击重试后成功加载则错误态消失、时间线渲染。
+  it('用例5：时间线失败后点重试按钮 → 重新加载成功，错误态消失', async () => {
+    getByIdMock.mockResolvedValue(ASSET)
+    getAssetTimelineMock.mockRejectedValueOnce(new Error('network down'))
+
+    const wrapper = mountLogs()
+    await flushPromises()
+
+    // 首次失败 → 错误态（带重试按钮），非空态
+    expect(wrapper.text()).toContain('状态日志加载失败')
+    expect(wrapper.find('.el-empty').exists()).toBe(false)
+    const retryBtn = wrapper.findAll('button').find((b) => b.text().includes('重试'))
+    expect(retryBtn, '错误态应渲染重试按钮').toBeTruthy()
+
+    // 重试成功 → 错误态消失，时间线渲染
+    getAssetTimelineMock.mockResolvedValueOnce(TIMELINE)
+    await retryBtn!.trigger('click')
+    await flushPromises()
+
+    expect(getAssetTimelineMock).toHaveBeenCalledTimes(2) // 初次 + 重试
+    expect(wrapper.text()).not.toContain('状态日志加载失败')
+    expect(wrapper.text()).toContain('2026-10-04T10:00:00+08:00')
+    expect(wrapper.find('.timeline-error').exists()).toBe(false)
+  })
+
+  // [BF-225/Step 2] 补例 7b：重复 timestamp 的复合 key（P4/M10 key 非唯一修复）——
+  // 两条相同 timestamp 记录经 `${timestamp}-${index}` 复合键仍各渲染一项，无 key 冲突丢失。
+  it('用例6：重复 timestamp 记录经复合 key 仍全部渲染（key 唯一性）', async () => {
+    getByIdMock.mockResolvedValue(ASSET)
+    const dupTimestamp = '2026-10-04T10:00:00+08:00'
+    getAssetTimelineMock.mockResolvedValue([
+      { status: 'in_store', timestamp: dupTimestamp, description: '第一条', operator_name: '张三' },
+      { status: 'in_use', timestamp: dupTimestamp, description: '第二条', operator_name: '李四' },
+    ])
+
+    const wrapper = mountLogs()
+    await flushPromises()
+
+    // 两项都渲染（复合 key 不塌缩）
+    const items = wrapper.findAll('.el-timeline-item')
+    expect(items).toHaveLength(2)
+    expect(wrapper.text()).toContain('第一条')
+    expect(wrapper.text()).toContain('第二条')
+  })
 })

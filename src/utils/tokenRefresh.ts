@@ -7,8 +7,10 @@
  *   - refreshAccessToken: 刷新 access token（按通道分流）
  * @description
  *   - bearer 通道: body 提交 refresh，轮换响应需持久化新 refresh（修复旧 Bug）；
- *     [P1/A-3] 每次尝试前重读存储（服务端轮换成功但响应丢失时，旧 refresh 已作废，
- *     复用快照重试必然 400——重读最新值覆盖该竞态窗口）
+ *     [P1/A-3][R2 订正] 每次尝试前重读存储：服务端轮换成功但响应丢失（客户端超时）时，
+ *     新 refresh 未落盘、旧 refresh 已作废——存储中仍是旧值，重读只能拿到同一旧 token，
+ *     本模块内无法自救。真实兜底在 src/api/request.ts::handleRefreshFailure 的轮换竞态
+ *     宽容重试（用当前 token/Cookie 重放原请求一次，MAX_REFRESH_RETRY_COUNT 上限防无限循环）。
  *   - cookie 通道: 空 body + X-CSRFToken 头，后端从 HttpOnly refresh Cookie 读取，
  *     access 写入内存（JS 无法读 HttpOnly Cookie）
  *   - 单飞: 并发 401 共享同一个刷新 Promise，避免重复刷新触发轮换竞态
@@ -95,8 +97,10 @@ async function refreshBearer(): Promise<string> {
   let attempt = 0
   for (;;) {
     try {
-      // [P1/A-3] 每次尝试前重读存储：服务端可能已完成轮换但响应丢失（客户端超时），
-      // 旧 refresh 已作废——复用循环外快照重试必然 400。重读拿最新值覆盖该竞态窗口
+      // [P1/A-3][R2 订正] 每次尝试前重读存储：服务端轮换成功但响应丢失（客户端超时）时
+      // 新 refresh 未落盘、旧 refresh 已作废——存储仍是旧值，重读仅覆盖「其他请求/标签页
+      // 已轮换成功并落盘」的竞态窗口；响应丢失场景本模块无法自救，真实兜底为
+      // src/api/request.ts::handleRefreshFailure 轮换竞态宽容重试（重放原请求，有重试上限）
       const refreshToken = decodeToken('refresh_token')
       if (!refreshToken) throw new MissingRefreshTokenError('无 refresh_token')
       const response = await axios.post<RefreshResponse>(

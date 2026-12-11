@@ -166,6 +166,18 @@ describe('useAssetListConfig', () => {
     })
   })
 
+  it('【P4/D-3】过期响应 undefined → skipWrite 透传（空 results/count，不配非零 total）', async () => {
+    // createEntityStore [I-8]/M-16 判定响应过期时返回 undefined；
+    // 旧实现 results 取 [] 而 count 仍取共享 pagination.total → 空列表配非零总数。
+    mockGetList.mockResolvedValueOnce(undefined)
+    mockStore.pagination.total = 42 // 共享 total 仍为非零——skipWrite 分支不得引用它
+    const { storeConfig } = useAssetListConfig()
+
+    const result = await storeConfig.store.getList({ page: 1, page_size: 20 })
+
+    expect(result).toEqual({ skipWrite: true, results: [], count: 0 })
+  })
+
   it('分页 getter/setter 与会 computed 转发到 assetStore', () => {
     const { storeConfig } = useAssetListConfig()
     mockStore.pagination.page = 4

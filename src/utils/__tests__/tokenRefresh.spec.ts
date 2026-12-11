@@ -293,6 +293,26 @@ describe('refreshAccessToken - bearer channel', () => {
     await expect(refreshAccessToken('bearer')).rejects.toBeDefined()
     expect(axiosPost).toHaveBeenCalledTimes(2)
   })
+
+  // [BF-225/Step 3][R2] 轮换竞态边界：服务端轮换成功但响应丢失（新 refresh 未落盘），
+  // 两轮刷新读到同一旧 refresh → 第 2 轮 400 立即抛出，不无限重试。
+  // 真实兜底为 request.ts::handleRefreshFailure 重放（MAX_REFRESH_RETRY_COUNT=2 上限），
+  // 本模块内 400 非瞬时错误不触发内部重试（isTransientError 仅网络/429/5xx）。
+  it('should NOT infinitely retry when both rounds read the same rotated-away refresh (400)', async () => {
+    // 两轮都读到同一旧 refresh（decodeToken 默认返回 'refresh-token'，模拟响应丢失未落盘）
+    tokenObfuscator.decodeToken.mockReturnValue('refresh-token')
+    axiosPost
+      .mockRejectedValueOnce(makeHttpError(400)) // 第 1 轮：旧 refresh 已作废 → 400
+      .mockRejectedValueOnce(makeHttpError(400)) // 第 2 轮：仍是同一旧 refresh → 400
+
+    // 第 1 轮立即抛出（400 非瞬时，不触发内部重试）
+    await expect(refreshAccessToken('bearer')).rejects.toBeDefined()
+    expect(axiosPost).toHaveBeenCalledTimes(1)
+
+    // 第 2 轮（单飞已重置）同样立即抛出，总调用仍为 2（每轮恰 1 次，无无限重试）
+    await expect(refreshAccessToken('bearer')).rejects.toBeDefined()
+    expect(axiosPost).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('refreshAccessToken - cookie channel', () => {

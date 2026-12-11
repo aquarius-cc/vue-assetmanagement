@@ -36,11 +36,19 @@ vi.mock('@/utils/Format', () => ({ formatDateTimeFull: vi.fn(() => '2026-01-01 0
 import NotificationList from '../NotificationList.vue'
 
 const stubs = {
-  'el-table': { template: '<div class="el-table"><slot /></div>' },
+  // [BF-225/Step 2] 补例 6：el-table 按 :data 逐行渲染并下发 row 作用域插槽，
+  // 使 el-table-column 的 #default="{ row }"（状态 tag）真实求值；
+  // row-click 透传以触发 handleMarkRead（点击已读 tag 变化链路）。
+  'el-table': {
+    props: ['data'],
+    emits: ['row-click'],
+    template:
+      '<div class="el-table"><div v-for="row in data" :key="row.id" class="trow" @click="$emit(\'row-click\', row)"><slot :row="row" /></div></div>',
+  },
   'el-table-column': {
     name: 'ElTableColumn',
     props: ['prop', 'label', 'width', 'minWidth', 'align', 'fixed'],
-    template: '<div class="tcol">{{ label }}</div>',
+    template: '<div class="tcol"><slot v-if="$slots.default" :row="{ is_read: false }" /></div>',
   },
   'el-card': { template: '<div class="el-card"><slot /></div>' },
   'el-form': { template: '<form class="el-form"><slot /></form>' },
@@ -169,5 +177,28 @@ describe('NotificationList 四场景（S10 薄适配层）', () => {
     const lastCall = mockStore.fetchNotifications.mock.calls.at(-1)?.[0] as Record<string, unknown>
     expect(lastCall.page).toBe(1)
     expect(lastCall.notification_type).toBeUndefined()
+  })
+
+  // [BF-225/Step 2] 补例 6：点击未读行 → markRead 调用（P4/M4 标记已读链路）；
+  // 已读行再点击不重复调用。el-table stub 经 row-click 透传触发 handleMarkRead。
+  it('点击未读行触发 markRead；已读行不重复调用', async () => {
+    mockStore.pagination.total = 2
+    mockStore.notifications = [makeItem(1, false), makeItem(2, true)]
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const rows = wrapper.findAll('.trow')
+    expect(rows).toHaveLength(2)
+
+    // 点击未读行（id=1）→ markRead(1)
+    await rows[0].trigger('click')
+    await flushPromises()
+    expect(mockStore.markRead).toHaveBeenCalledWith(1)
+
+    // 点击已读行（id=2）→ 不重复调用（handleMarkRead 的 !row.is_read 守卫）
+    mockStore.markRead.mockClear()
+    await rows[1].trigger('click')
+    await flushPromises()
+    expect(mockStore.markRead).not.toHaveBeenCalled()
   })
 })

@@ -153,4 +153,31 @@ describe('useDepartmentCache', () => {
     expect(cache['EMP001']).toEqual(validDept)
     expect(userAPI.getEmployeeDepartment).toHaveBeenCalledTimes(2)
   })
+
+  // [BF-225/Step 2] 补例 9a：null 响应后 getDeptName 返回空串（未写入负缓存的直接后果）
+  it('null response 后 getDeptName 返回空串（不缓存 null 占位）', async () => {
+    const { userAPI } = await import('@/api/user')
+    const { prefetch, getDeptName, cache } = useDepartmentCache()
+
+    ;(userAPI.getEmployeeDepartment as any).mockResolvedValue(null)
+    await prefetch(['EMP999'])
+    expect(cache['EMP999']).toBeUndefined()
+    expect(getDeptName('EMP999')).toBe('') // 无部门名可返回，而非 null 占位污染
+  })
+
+  // [BF-225/Step 2] 补例 9b：有效响应写入后再次 prefetch 不重取（写入守卫不误伤正缓存）
+  it('valid response 缓存后再次 prefetch 不重取（正缓存不被守卫误清）', async () => {
+    const { userAPI } = await import('@/api/user')
+    const { prefetch, cache } = useDepartmentCache()
+
+    const validDept = { department_code: 'IT', department_name: 'IT部门' }
+    ;(userAPI.getEmployeeDepartment as any).mockResolvedValue(validDept)
+    await prefetch(['EMP100'])
+    expect(cache['EMP100']).toEqual(validDept)
+    expect(userAPI.getEmployeeDepartment).toHaveBeenCalledTimes(1)
+
+    await prefetch(['EMP100']) // 已缓存 → missing 过滤排除 → 不重取
+    expect(userAPI.getEmployeeDepartment).toHaveBeenCalledTimes(1)
+    expect(cache['EMP100']).toEqual(validDept)
+  })
 })
