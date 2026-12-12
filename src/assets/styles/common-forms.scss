@@ -29,6 +29,39 @@ $breakpoint-tablet: 1024px;
   border-radius: 4px;
 }
 
+// ========== 0b. 表单页分段标题单源（P6-3 · B 家族） ==========
+/**
+ * 表单页分段标题 (form-section-title)
+ * P6-3 收敛：StorageForm / AssetTypeForm / DepartmentForm 三份 .section-title 六属性全等
+ * （--text-primary / 20px / bold / margin:20px 0 16px 0 / padding-bottom:8px / 下边框 2px），
+ * 收敛为单一 mixin。命名异名于 section-title-block / section-title（D-9 命名冲突警示）。
+ * 消费方保留 .section-title {} 包装器，仅替换内部声明为 @include。
+ */
+@mixin form-section-title {
+  color: var(--text-primary);
+  font-size: 20px;
+  font-weight: bold;
+  margin: 20px 0 16px 0;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--color-primary-light);
+}
+
+// ========== 0c. 批量导入预览分段标题单源（P6-3 · C 家族） ==========
+/**
+ * 批量导入预览分段标题 (batch-preview-section-title)
+ * P6-3 收敛：9 份批量导入预览区 .section-title 六属性全等（--text-primary / 16px / 600 /
+ * margin-bottom:12px / padding-bottom:8px / 下边框 2px）——4 SCSS + 5 VUE，嵌于
+ * .preview-table / .preview-section。收敛为单一 mixin（异名于既有两 title mixin）。
+ */
+@mixin batch-preview-section-title {
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 2px solid var(--color-primary-light);
+}
+
 // ========== 1. 通用表单容器 ==========
 /**
  * 表单页面容器 (form-container)

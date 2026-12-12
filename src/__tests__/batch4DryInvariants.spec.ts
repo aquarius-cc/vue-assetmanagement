@@ -16,6 +16,11 @@ const hasCrossFileExport = (s: string) =>
 const includesCommonForms = (s: string) => s.includes('common-forms')
 const hasIndexKey = (s: string) => s.includes(':key="index"')
 
+// P6-3 不变量断言原语（夹具与现网共用，零正则）
+const B_FILE_TOKEN = 'margin: 20px 0 16px 0'
+const hasCNeighborhood = (s: string) =>
+  s.includes('margin-bottom: 12px') && s.includes('padding-bottom: 8px')
+
 describe('批次4 DRY 不变量（六项收敛护栏，11 断言）', () => {
   // ---------- M-16：表单输入深度覆盖单源 ----------
   const mixinFile = read('assets/styles/common-forms.scss')
@@ -136,6 +141,54 @@ describe('批次4 DRY 不变量（六项收敛护栏，11 断言）', () => {
     // M-07/D4=B：任意主色内联写入不得回流
     expect(resetBody).not.toContain("setProperty('--el-color-primary'")
   })
+
+  // ---------- P6-3：.section-title 变体家族收敛 ----------
+  const B_FILES = [
+    'components/componentsdetails/detils/StorageForm.vue',
+    'components/componentsdetails/detils/AssetTypeForm.vue',
+    'components/componentsdetails/detils/DepartmentForm.vue',
+  ]
+  const C_SCSS = [
+    'components/componentsdetails/detils/AssetBatchImport.scss',
+    'components/componentsdetails/detils/ContractBatchImport.scss',
+    'components/componentsdetails/detils/OutAssetBatchImport.scss',
+    'components/componentsdetails/detils/UserBatchImport.scss',
+  ]
+  const C_VUE = [
+    'components/componentsdetails/detils/AssetTypeBatchImport.vue',
+    'components/componentsdetails/detils/DamagedAssetBatchImport.vue',
+    'components/componentsdetails/detils/DepartmentBatchImport.vue',
+    'components/componentsdetails/detils/StorageBatchImport.vue',
+    'components/componentsdetails/detils/UnregisteredAssetBatchImport.vue',
+  ]
+
+  it('B1. P6-3：两 mixin 单源在场（form-section-title / batch-preview-section-title 各恰 1）', () => {
+    const src = read('assets/styles/common-forms.scss')
+    expect(src.match(/@mixin form-section-title/g)).toHaveLength(1)
+    expect(src.match(/@mixin batch-preview-section-title/g)).toHaveLength(1)
+  })
+
+  it('B2. P6-3：B 家族 3 文件 @include 在场且本地块 token 归零', () => {
+    for (const f of B_FILES) {
+      const content = read(f)
+      expect(content, f).toContain('@include form-section-title')
+      expect(content, f).not.toContain(B_FILE_TOKEN)
+    }
+  })
+
+  it('B3. P6-3：C 家族 9 文件 @include 在场且本地块邻接 token 归零', () => {
+    for (const f of [...C_SCSS, ...C_VUE]) {
+      const content = read(f)
+      expect(content, f).toContain('@include batch-preview-section-title')
+      expect(hasCNeighborhood(content), f).toBe(false)
+    }
+  })
+
+  it('B4. P6-3：12 文件 @use common-forms 在场（mixin 可解析）', () => {
+    for (const f of [...B_FILES, ...C_SCSS, ...C_VUE]) {
+      expect(read(f), f).toContain("@use '@/assets/styles/common-forms.scss' as *;")
+    }
+  })
 })
 
 describe('批次4 护栏夹具（4 个红态样本，验证复活会被抓）', () => {
@@ -157,5 +210,16 @@ describe('批次4 护栏夹具（4 个红态样本，验证复活会被抓）', 
   it('F4. 红态样本：:key="index" 复活 → hasIndexKey 为真', () => {
     const fixture = '<div v-for="(item, index) in list" :key="index">'
     expect(hasIndexKey(fixture)).toBe(true)
+  })
+
+  // ---------- P6-3 红态夹具（护栏敏感性自测，先红语义内嵌） ----------
+  it('F5. 红态样本：B 家族本地块 token 复活 → 含 B_FILE_TOKEN 为真（护栏能抓回潮）', () => {
+    const fixture = '.section-title {\n  margin: 20px 0 16px 0;\n}'
+    expect(fixture).toContain(B_FILE_TOKEN)
+  })
+
+  it('F6. 红态样本：C 家族邻接 token 复活 → hasCNeighborhood 为真（护栏能抓回潮）', () => {
+    const fixture = '.section-title {\n  margin-bottom: 12px;\n  padding-bottom: 8px;\n}'
+    expect(hasCNeighborhood(fixture)).toBe(true)
   })
 })

@@ -34,6 +34,9 @@ vi.mock('@/utils/navigation', () => ({ safeNavigate: vi.fn() }))
 vi.mock('@/utils/Format', () => ({ formatDateTimeFull: vi.fn(() => '2026-01-01 00:00:00') }))
 
 import NotificationList from '../NotificationList.vue'
+// [P6-1] 单向绑定静态锁：分页器必须 :page 单向绑定，v-model:page 会先写回 ref
+// 致 changePage 等值守卫命中、请求不发出（照 GroupedAssetTable.spec 的 ?raw 先例）
+import nlSource from '../NotificationList.vue?raw'
 
 const stubs = {
   // [BF-225/Step 2] 补例 6：el-table 按 :data 逐行渲染并下发 row 作用域插槽，
@@ -66,8 +69,10 @@ const stubs = {
   'el-input': {
     props: ['modelValue', 'placeholder'],
     emits: ['update:modelValue', 'clear'],
+    // 复刻 EP 真实 clear 时序：先 emit update:modelValue '' 清空 v-model，再 emit('clear')
+    // （真实 el-input 的 handleClear 先写空值；若只 emit clear，handleSearch 读到旧 keyword）
     template:
-      '<input class="el-input" :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" @clear="$emit(\'clear\')" />',
+      '<input class="el-input" :placeholder="placeholder" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" @clear="$emit(\'update:modelValue\', \'\'); $emit(\'clear\')" />',
   },
   'el-button': {
     name: 'ElButton',
@@ -200,5 +205,34 @@ describe('NotificationList 四场景（S10 薄适配层）', () => {
     await rows[1].trigger('click')
     await flushPromises()
     expect(mockStore.markRead).not.toHaveBeenCalled()
+  })
+
+  // [P6-1] 同页关键词清空（S4 修复回归锚）：el-input @clear 先清 v-model 再 emit
+  // → handleSearch 时 filters.keyword 已为空 → search() 不带旧词且回第 1 页。
+  // 断言末次请求 page===1 且无 keyword（stub el-input 复刻 EP 真实 clear 时序）。
+  it('清空关键词：@clear 后请求回第 1 页且不带旧 keyword', async () => {
+    mockStore.pagination.total = 2
+    mockStore.notifications = [makeItem(1), makeItem(2)]
+    const wrapper = mountPage()
+    await flushPromises()
+
+    const keywordInput = wrapper
+      .findAll('input')
+      .find((i) => i.attributes('placeholder') === '标题/内容')
+    await keywordInput!.setValue('资产')
+    await keywordInput!.trigger('clear')
+    await flushPromises()
+
+    const lastCall = mockStore.fetchNotifications.mock.calls.at(-1)?.[0] as Record<string, unknown>
+    expect(lastCall.page).toBe(1)
+    expect(lastCall.keyword).toBeUndefined()
+  })
+
+  // [P6-1] 单向绑定静态锁：分页器必须 :page 单向绑定（S1 修复锚）。
+  // 负断言不可用：:page="currentPage" 是 v-model:page-size="pageSize" 的子串，
+  // 且源码注释（S1/G-①）本身含 v-model:page 字样——行为锁（「点第 2 页发出 page=2」）
+  // 已覆盖 v-model 回潮致守卫命中的必红路径，此处仅锁正向绑定形态在场。
+  it('静态锁：:page="currentPage" 单向绑定在场', () => {
+    expect(nlSource).toContain(':page="currentPage"')
   })
 })

@@ -268,12 +268,8 @@ onMounted(async () => {
   }
 
   .section-title {
-    color: var(--text-primary);
-    font-size: 20px;
-    font-weight: bold;
-    margin: 20px 0 16px 0;
-    padding-bottom: 8px;
-    border-bottom: 2px solid var(--color-primary-light);
+    // P6-3 B 家族收敛：六属性单源 @include（form-section-title）
+    @include form-section-title;
   }
 
   .el-form {

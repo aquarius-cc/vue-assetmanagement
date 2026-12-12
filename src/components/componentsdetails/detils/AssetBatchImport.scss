@@ -1,4 +1,7 @@
 // AssetBatchImport.vue 样式（自组件物理提取，零变更）
+// P6-3：C 家族 .section-title 收敛引用 common-forms mixin
+@use '@/assets/styles/common-forms.scss' as *;
+
 .batch-import {
   padding: 24px;
   .box-card {
@@ -35,12 +38,8 @@
   .preview-table {
     margin-bottom: 24px;
     .section-title {
-      color: var(--text-primary);
-      font-size: 16px;
-      font-weight: 600;
-      margin-bottom: 12px;
-      padding-bottom: 8px;
-      border-bottom: 2px solid var(--color-primary-light);
+      // P6-3 C 家族收敛：六属性单源 @include（batch-preview-section-title）
+      @include batch-preview-section-title;
     }
   }
   .error-text {

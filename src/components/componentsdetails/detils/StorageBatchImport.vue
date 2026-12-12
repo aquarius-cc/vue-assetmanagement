@@ -347,6 +347,7 @@ const goBack = () => {
 </script>
 
 <style scoped lang="scss">
+@use '@/assets/styles/common-forms.scss' as *;
 .batch-import {
   padding: 24px;
   .box-card {
@@ -377,12 +378,8 @@ const goBack = () => {
   .preview-table {
     margin-bottom: 24px;
     .section-title {
-      color: var(--text-primary);
-      font-size: 16px;
-      font-weight: 600;
-      margin-bottom: 12px;
-      padding-bottom: 8px;
-      border-bottom: 2px solid var(--color-primary-light);
+      // P6-3 C 家族收敛：六属性单源 @include（batch-preview-section-title）
+      @include batch-preview-section-title;
     }
   }
   .error-text {

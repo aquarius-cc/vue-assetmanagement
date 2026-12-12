@@ -710,3 +710,13 @@ describe('GroupedAssetTable · 汇总分页真实链路（S2/G-①）', () => {
     expect(capturedAfter.expandedKeys).toEqual([])
   })
 })
+
+// [P6-1] 单向绑定静态锁（照 GatSource 既有 ?raw 先例）：汇总分页器必须 :current-page
+// 单向绑定。v-model:current-page 会先经 update:current-page 写回 ref，changePage
+// 等值守卫命中 → 请求不发出 + cache.reset() 不执行。结构锁：删改绑定形态即红。
+describe('GroupedAssetTable · 单向绑定静态锁（P6-1）', () => {
+  it('汇总分页器 :current-page 单向绑定在场，v-model:current-page 不在场', () => {
+    expect(gatSource).toContain(':current-page="currentPage"')
+    expect(gatSource).not.toContain('v-model:current-page')
+  })
+})
