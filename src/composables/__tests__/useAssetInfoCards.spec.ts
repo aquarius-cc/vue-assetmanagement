@@ -186,6 +186,21 @@ describe('useAssetInfoCards', () => {
     expect(nameField?.value).toBe('入库人快照名')
   })
 
+  it('【BF-223/3-2】entryPersonCard 活数据空串时回退快照（pickWithSnapshot || 语义）', () => {
+    const assetDetail = ref(
+      createMockAsset({
+        asset_entry_person: { employee_jobcode: '', employee_name: '' },
+        asset_entry_person_name_snapshot: '入库人快照名',
+        asset_entry_person_jobcode_snapshot: 'SN-EP',
+      }),
+    )
+    const { entryPersonCard } = useAssetInfoCards(assetDetail)
+    const jobcodeField = entryPersonCard.value.fields[0].find((f) => f.label === '录入人工号')
+    const nameField = entryPersonCard.value.fields[1].find((f) => f.label === '录入人姓名')
+    expect(jobcodeField?.value).toBe('SN-EP')
+    expect(nameField?.value).toBe('入库人快照名')
+  })
+
   it('should show applicantCard only when asset_applicant exists', () => {
     const withApplicant = ref(createMockAsset())
     const { applicantCard: cardWith } = useAssetInfoCards(withApplicant)

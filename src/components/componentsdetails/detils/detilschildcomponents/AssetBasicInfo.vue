@@ -152,6 +152,8 @@
         @change="entryLinkage.handleCodeChange"
         clearable
       />
+      <!-- 【BF-223/3-2】嵌套员工已硬删时只读展示快照姓名（不预填工号输入框） -->
+      <PersonSnapshotHint :snapshot-name="entrySnapshotName" role-label="录入人" />
     </el-form-item>
   </el-col>
 </template>
@@ -160,6 +162,7 @@
 import type { AssetCreateFormExtended } from '@/types/asset'
 import type { AssetType } from '@/types/assettype'
 import type { UserSuggestion } from '@/composables/useAssetFormHelpers'
+import PersonSnapshotHint from './PersonSnapshotHint.vue'
 
 defineProps<{
   form: AssetCreateFormExtended
@@ -172,6 +175,8 @@ defineProps<{
     handleNameChange: (name: string) => void
     handleCodeChange: (code: string) => void
   }
+  /** 【BF-223/3-2】录入人快照姓名（嵌套员工已硬删时只读展示）；空串不渲染 */
+  entrySnapshotName?: string
 }>()
 
 defineEmits<{

@@ -19,6 +19,8 @@
         @change="applicantLinkage.handleCodeChange"
         clearable
       />
+      <!-- 【BF-223/3-2】嵌套员工已硬删时只读展示快照姓名（不预填工号输入框） -->
+      <PersonSnapshotHint :snapshot-name="applicantSnapshotName" role-label="申请人" />
     </el-form-item>
   </el-col>
   <el-col :xs="24" :sm="24" :md="12">
@@ -39,6 +41,8 @@
         @change="managerLinkage.handleCodeChange"
         clearable
       />
+      <!-- 【BF-223/3-2】嵌套员工已硬删时只读展示快照姓名（不预填工号输入框） -->
+      <PersonSnapshotHint :snapshot-name="managerSnapshotName" role-label="保管人" />
     </el-form-item>
   </el-col>
   <el-col :xs="24" :sm="24" :md="12">
@@ -54,6 +58,7 @@
 
 <script lang="ts" setup>
 import type { AssetCreateFormExtended } from '@/types/asset'
+import PersonSnapshotHint from './PersonSnapshotHint.vue'
 
 defineProps<{
   form: AssetCreateFormExtended
@@ -65,5 +70,9 @@ defineProps<{
     handleNameChange: (name: string) => void
     handleCodeChange: (code: string) => void
   }
+  /** 【BF-223/3-2】申请人快照姓名（嵌套员工已硬删时只读展示）；空串不渲染 */
+  applicantSnapshotName?: string
+  /** 【BF-223/3-2】保管人快照姓名（嵌套员工已硬删时只读展示）；空串不渲染 */
+  managerSnapshotName?: string
 }>()
 </script>

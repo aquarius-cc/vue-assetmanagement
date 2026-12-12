@@ -144,4 +144,24 @@ describe('useAssetExtendedInfoCards', () => {
     expect(managerFields.find((f) => f.label === '保管人姓名')?.value).toBe('活保管人')
     expect(managerFields.find((f) => f.label === '保管员工号')?.value).toBe('JC-LIVE')
   })
+
+  // 【BF-223/3-2】活数据空串 → 快照兜底（pickWithSnapshot || 语义，非仅 undefined）。
+  it('【BF-223/3-2】活数据空串时回退快照（申请人/保管人）', () => {
+    const { applicantCard, managerCard } = useAssetExtendedInfoCards(
+      detail({
+        asset_applicant: { employee_jobcode: '', employee_name: '' },
+        asset_applicant_name_snapshot: '申请人快照名',
+        asset_applicant_jobcode_snapshot: 'SN-APL',
+        asset_manager: { employee_jobcode: '', employee_name: '' },
+        asset_manager_name_snapshot: '保管人快照名',
+        asset_manager_jobcode_snapshot: 'SN-MGR',
+      }),
+    )
+    const applicantFields = applicantCard.value.fields.flat()
+    expect(applicantFields.find((f) => f.label === '申请人姓名')?.value).toBe('申请人快照名')
+    expect(applicantFields.find((f) => f.label === '申请人工号')?.value).toBe('SN-APL')
+    const managerFields = managerCard.value.fields.flat()
+    expect(managerFields.find((f) => f.label === '保管人姓名')?.value).toBe('保管人快照名')
+    expect(managerFields.find((f) => f.label === '保管员工号')?.value).toBe('SN-MGR')
+  })
 })

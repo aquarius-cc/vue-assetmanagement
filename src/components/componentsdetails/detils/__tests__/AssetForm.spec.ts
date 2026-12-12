@@ -104,6 +104,9 @@ const stubs = {
       validate(cb: (valid: boolean) => void) {
         cb(true)
       },
+      resetFields() {
+        // 【BF-223/3-2】resetForm 新增分支调用 formRef.resetFields()，stub 须提供空实现
+      },
     },
   },
   'el-form-item': { template: '<div class="el-form-item"><slot /></div>' },
@@ -113,7 +116,14 @@ const stubs = {
     emits: ['click'],
   },
   AssetBasicInfo: {
-    props: ['form', 'isEditMode', 'displayStatus', 'assetTypes', 'entryLinkage'],
+    props: [
+      'form',
+      'isEditMode',
+      'displayStatus',
+      'assetTypes',
+      'entryLinkage',
+      'entrySnapshotName',
+    ],
     template: `<div class="basic-stub">
       <span class="f-asset-name">{{ form.asset_name }}</span>
       <input class="f-name-input" :value="form.asset_name" @input="form.asset_name = $event.target.value" />
@@ -121,6 +131,7 @@ const stubs = {
       <span class="f-asset-type-name">{{ form.asset_type_name }}</span>
       <span class="f-entry-person">{{ form.asset_entry_person }}</span>
       <span class="f-entry-person-name">{{ form.asset_entry_person_name }}</span>
+      <span class="f-entry-snapshot">{{ entrySnapshotName }}</span>
     </div>`,
   },
   AssetContractInfo: {
@@ -131,12 +142,20 @@ const stubs = {
     </div>`,
   },
   AssetManagementInfo: {
-    props: ['form', 'applicantLinkage', 'managerLinkage'],
+    props: [
+      'form',
+      'applicantLinkage',
+      'managerLinkage',
+      'applicantSnapshotName',
+      'managerSnapshotName',
+    ],
     template: `<div class="mgmt-stub">
       <span class="f-applicant">{{ form.asset_applicant }}</span>
       <span class="f-applicant-name">{{ form.asset_applicant_name }}</span>
       <span class="f-manager">{{ form.asset_manager }}</span>
       <span class="f-manager-name">{{ form.asset_manager_name }}</span>
+      <span class="f-applicant-snapshot">{{ applicantSnapshotName }}</span>
+      <span class="f-manager-snapshot">{{ managerSnapshotName }}</span>
     </div>`,
   },
   AssetStorageInfo: {
@@ -593,6 +612,89 @@ describe('AssetForm 409 VERSION_CONFLICT 人机协同', () => {
     expect(mockConfirm).not.toHaveBeenCalled()
     expect(mockAssetUpdate).toHaveBeenCalledTimes(1)
     expect(mockGo).not.toHaveBeenCalled()
+  })
+})
+
+describe('AssetForm 人员快照只读提示【BF-223/3-2】', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    currentQuery.value = {}
+    mockAssetGetByIdFresh.mockResolvedValue(null)
+    mockAssetUpdate.mockResolvedValue({})
+    mockAssetCreate.mockResolvedValue([])
+    mockTypeGetById.mockRejectedValue(new Error('404'))
+    mockStorageGetById.mockRejectedValue(new Error('404'))
+    mockUserGetById.mockRejectedValue(new Error('404'))
+    mockContractGetByName.mockRejectedValue(new Error('404'))
+    mockHandoff.consume.mockReturnValue(null)
+    mockGuardOnMounted.value = true
+  })
+
+  it('编辑态：嵌套空+快照有值 → 渲染只读提示且 FK 为空（不预填工号）', async () => {
+    currentQuery.value = { code: 'REC-001' }
+    mockAssetGetByIdFresh.mockResolvedValue({
+      ...makeDetail(),
+      asset_entry_person: null,
+      asset_applicant: null,
+      asset_manager: null,
+      asset_entry_person_name_snapshot: '已删入库人',
+      asset_applicant_name_snapshot: '已删申请人',
+      asset_manager_name_snapshot: '已删保管人',
+    })
+
+    const wrapper = mountForm()
+    await flushPromises()
+
+    // 快照姓名经 prop 下发到子组件 stub（接线锚）
+    expect(wrapper.find('.f-entry-snapshot').text()).toBe('已删入库人')
+    expect(wrapper.find('.f-applicant-snapshot').text()).toBe('已删申请人')
+    expect(wrapper.find('.f-manager-snapshot').text()).toBe('已删保管人')
+    // FK 留空（不预填快照工号），提交 '' → 后端归一 None
+    expect(wrapper.find('.f-entry-person').text()).toBe('')
+    expect(wrapper.find('.f-applicant').text()).toBe('')
+    expect(wrapper.find('.f-manager').text()).toBe('')
+  })
+
+  it('编辑态：嵌套在场 → 无提示、name 取活数据', async () => {
+    currentQuery.value = { code: 'REC-001' }
+    mockAssetGetByIdFresh.mockResolvedValue(makeDetail())
+
+    const wrapper = mountForm()
+    await flushPromises()
+
+    // 嵌套员工在场 → 快照提示为空（不渲染），FK 取活工号
+    expect(wrapper.find('.f-entry-snapshot').text()).toBe('')
+    expect(wrapper.find('.f-applicant-snapshot').text()).toBe('')
+    expect(wrapper.find('.f-manager-snapshot').text()).toBe('')
+    expect(wrapper.find('.f-entry-person').text()).toBe('J001')
+  })
+
+  it('新增态：无提示（snapshotHints 初始空）', async () => {
+    currentQuery.value = {}
+    const wrapper = mountForm()
+    await flushPromises()
+
+    expect(wrapper.find('.f-entry-snapshot').text()).toBe('')
+    expect(wrapper.find('.f-applicant-snapshot').text()).toBe('')
+    expect(wrapper.find('.f-manager-snapshot').text()).toBe('')
+  })
+
+  it('新增模式 resetForm：清空快照提示（编辑态残留位不跨模式带入新增态）', async () => {
+    // 新增态挂载 → 初始无提示
+    currentQuery.value = {}
+    const wrapper = mountForm()
+    await flushPromises()
+    expect(wrapper.find('.f-entry-snapshot').text()).toBe('')
+
+    // 触发「重置」按钮（新增分支：formRef.resetFields + 手工清字段 + snapshotHints 清零）
+    const resetBtn = wrapper.findAll('button').find((b) => b.text().includes('重置'))
+    expect(resetBtn).toBeTruthy()
+    await resetBtn!.trigger('click')
+    await flushPromises()
+
+    // 重置后快照提示仍为空（新增分支清空三标志，ElMessage.info 提示）
+    expect(wrapper.find('.f-entry-snapshot').text()).toBe('')
+    expect(elMessage.info).toHaveBeenCalledWith('表单已重置')
   })
 })
 

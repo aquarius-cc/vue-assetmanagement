@@ -17,6 +17,7 @@ import type { Ref } from 'vue'
 import type { AssetDetail } from '@/types/asset'
 import type { InfoCardConfig } from '@/types/info-card'
 import { formatDate, formatNumber, getStatusDisplay, contractTypeMapping } from '@/utils/Format'
+import { pickWithSnapshot } from '@/utils/personSnapshot'
 
 // 向后兼容：扩展卡片通过 re-export 保持原有 API
 export { useAssetExtendedInfoCards } from './useAssetExtendedInfoCards'
@@ -118,8 +119,8 @@ export function useAssetInfoCards(assetDetail: Ref<AssetDetail | null>) {
     // 卡片仍可见（入库人追溯不丢失）；对齐 applicant/manager 卡片范式。
     const snapshotName = assetDetail.value?.asset_entry_person_name_snapshot
     const snapshotJobcode = assetDetail.value?.asset_entry_person_jobcode_snapshot
-    const name = person?.employee_name || snapshotName
-    const jobcode = person?.employee_jobcode || snapshotJobcode
+    const name = pickWithSnapshot(person?.employee_name, snapshotName)
+    const jobcode = pickWithSnapshot(person?.employee_jobcode, snapshotJobcode)
     return {
       title: '录入人信息',
       icon: 'User',

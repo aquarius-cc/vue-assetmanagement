@@ -73,6 +73,51 @@ describe('basicAssetDetailExportColumns', () => {
     }
   })
 
+  /**
+   * 【BF-223/3-1】人员快照兜底：嵌套员工为空（硬删后 SET_NULL）时取快照工号，
+   * 两侧皆空落 ''。三组人员列同构，参数化覆盖。
+   */
+  const SNAPSHOT_CASES = [
+    {
+      title: '录入人工号',
+      personKey: 'asset_entry_person',
+      snapKey: 'asset_entry_person_jobcode_snapshot',
+    },
+    {
+      title: '申请人工号',
+      personKey: 'asset_applicant',
+      snapKey: 'asset_applicant_jobcode_snapshot',
+    },
+    { title: '保管人工号', personKey: 'asset_manager', snapKey: 'asset_manager_jobcode_snapshot' },
+  ] as const
+
+  it.each(SNAPSHOT_CASES)(
+    '【BF-223/3-1】$title：嵌套空+快照有值 → 取快照工号',
+    ({ title, personKey, snapKey }) => {
+      const row = { [personKey]: undefined, [snapKey]: 'SNAP-001' } as unknown as AssetDetail
+      expect(findCol(title).formatter!(undefined, row, [row])).toBe('SNAP-001')
+    },
+  )
+
+  it.each(SNAPSHOT_CASES)(
+    '【BF-223/3-1】$title：嵌套与快照同时有值 → 取嵌套活工号',
+    ({ title, personKey, snapKey }) => {
+      const row = {
+        [personKey]: { employee_jobcode: 'LIVE-001', employee_name: '活人' },
+        [snapKey]: 'SNAP-001',
+      } as unknown as AssetDetail
+      expect(findCol(title).formatter!(undefined, row, [row])).toBe('LIVE-001')
+    },
+  )
+
+  it.each(SNAPSHOT_CASES)(
+    '【BF-223/3-1】$title：嵌套与快照皆空 → 空串',
+    ({ title, personKey, snapKey }) => {
+      const row = { [personKey]: undefined, [snapKey]: undefined } as unknown as AssetDetail
+      expect(findCol(title).formatter!(undefined, row, [row])).toBe('')
+    },
+  )
+
   it('数值/状态列 formatter 回归（既有行为不变）', () => {
     expect(findCol('单价').formatter!('4999.00', nestedRow, [nestedRow])).toBe('4999.00')
     expect(findCol('单价').formatter!(null, nestedRow, [nestedRow])).toBe('0')

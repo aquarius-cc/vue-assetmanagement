@@ -15,6 +15,7 @@ import type { Ref } from 'vue'
 import type { AssetDetail } from '@/types/asset'
 import type { InfoCardConfig } from '@/types/info-card'
 import { getStatusDisplay, storageMapping } from '@/utils/Format'
+import { pickWithSnapshot } from '@/utils/personSnapshot'
 
 /**
  * 生成资产详情页面的扩展卡片配置
@@ -27,8 +28,8 @@ export function useAssetExtendedInfoCards(assetDetail: Ref<AssetDetail | null>) 
     // 卡片仍可见（责任人追溯不丢失）；部门/状态/手机/办公点仍仅嵌套（快照无此维度，缺省空）。
     const snapshotName = assetDetail.value?.asset_applicant_name_snapshot
     const snapshotJobcode = assetDetail.value?.asset_applicant_jobcode_snapshot
-    const name = applicant?.employee_name || snapshotName
-    const jobcode = applicant?.employee_jobcode || snapshotJobcode
+    const name = pickWithSnapshot(applicant?.employee_name, snapshotName)
+    const jobcode = pickWithSnapshot(applicant?.employee_jobcode, snapshotJobcode)
     return {
       title: '资产申请人信息',
       icon: 'User',
@@ -57,8 +58,8 @@ export function useAssetExtendedInfoCards(assetDetail: Ref<AssetDetail | null>) 
     // [批次2/M2] 快照兜底（同 applicantCard）：嵌套空时姓名/工号回退快照列、卡片仍可见。
     const snapshotName = assetDetail.value?.asset_manager_name_snapshot
     const snapshotJobcode = assetDetail.value?.asset_manager_jobcode_snapshot
-    const name = manager?.employee_name || snapshotName
-    const jobcode = manager?.employee_jobcode || snapshotJobcode
+    const name = pickWithSnapshot(manager?.employee_name, snapshotName)
+    const jobcode = pickWithSnapshot(manager?.employee_jobcode, snapshotJobcode)
     return {
       title: '资产保管人信息',
       icon: 'User',

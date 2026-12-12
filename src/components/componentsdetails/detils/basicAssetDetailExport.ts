@@ -13,6 +13,7 @@
 import type { AssetDetail } from '@/types/asset'
 import type { ColumnConfig } from '@/utils/excelExporter'
 import { formatDate, getAssetStatusText } from '@/utils/Format'
+import { pickWithSnapshot } from '@/utils/personSnapshot'
 
 /**
  * 资产详情导出列
@@ -72,7 +73,11 @@ export const basicAssetDetailExportColumns: ColumnConfig<AssetDetail>[] = [
     title: '录入人工号',
     key: 'asset_entry_person_jobcode',
     default: '',
-    formatter: (_v, row) => row?.asset_entry_person?.employee_jobcode ?? '',
+    formatter: (_v, row) =>
+      pickWithSnapshot(
+        row?.asset_entry_person?.employee_jobcode,
+        row?.asset_entry_person_jobcode_snapshot,
+      ),
   },
   {
     title: '合同编码',
@@ -84,13 +89,18 @@ export const basicAssetDetailExportColumns: ColumnConfig<AssetDetail>[] = [
     title: '申请人工号',
     key: 'asset_applicant_jobcode',
     default: '',
-    formatter: (_v, row) => row?.asset_applicant?.employee_jobcode ?? '',
+    formatter: (_v, row) =>
+      pickWithSnapshot(
+        row?.asset_applicant?.employee_jobcode,
+        row?.asset_applicant_jobcode_snapshot,
+      ),
   },
   {
     title: '保管人工号',
     key: 'asset_manager_jobcode',
     default: '',
-    formatter: (_v, row) => row?.asset_manager?.employee_jobcode ?? '',
+    formatter: (_v, row) =>
+      pickWithSnapshot(row?.asset_manager?.employee_jobcode, row?.asset_manager_jobcode_snapshot),
   },
   { title: '使用地点', key: 'asset_using_location', default: '' },
   {

@@ -33,6 +33,7 @@
             :display-status="displayStatus"
             :asset-types="associations.assetTypes.value"
             :entry-linkage="entryLinkage"
+            :entry-snapshot-name="snapshotHints.entry"
             @type-change="handleAssetTypeChange"
           />
           <AssetContractInfo
@@ -44,6 +45,8 @@
             :form="assetForm"
             :applicant-linkage="applicantLinkage"
             :manager-linkage="managerLinkage"
+            :applicant-snapshot-name="snapshotHints.applicant"
+            :manager-snapshot-name="snapshotHints.manager"
           />
           <AssetStorageInfo
             :form="assetForm"
@@ -124,6 +127,18 @@ const editRecordcode = ref('')
 const editVersion = ref(1)
 /** 加载回填后的归一化基线快照（脏字段 diff 的对照面） */
 const updateBaseline = ref<Record<string, unknown>>({})
+
+/**
+ * 【BF-223/3-2】人员快照只读提示状态。
+ * 嵌套员工已硬删（SET_NULL）时，applyRelationDetail 置对应快照姓名，
+ * 子组件经 PersonSnapshotHint 只读展示（不预填 FK、不写可编辑输入框）。
+ * FK 留空提交 '' → 后端 DRF 关系字段归一为 None（no-op），不产生 400。
+ */
+const snapshotHints = reactive({
+  entry: '',
+  applicant: '',
+  manager: '',
+})
 
 const assetForm = reactive<AssetCreateFormExtended>({
   asset_code: '',
@@ -243,6 +258,12 @@ const applyRelationDetail = (detail: AssetDetail) => {
   assetForm.asset_entry_person_name = pickRel(entryPerson, 'employee_name', '')
   assetForm.asset_applicant_name = pickRel(applicant, 'employee_name', '')
   assetForm.asset_manager_name = pickRel(manager, 'employee_name', '')
+
+  // 【BF-223/3-2】快照只读提示：嵌套员工为空（硬删 SET_NULL）且快照姓名有值时置位。
+  // 仅展示用，不写入上方可编辑输入框（FK 仍 pickRel→''，提交 ''→后端归一 None）。
+  snapshotHints.entry = entryPerson ? '' : pickStr(detail.asset_entry_person_name_snapshot, '')
+  snapshotHints.applicant = applicant ? '' : pickStr(detail.asset_applicant_name_snapshot, '')
+  snapshotHints.manager = manager ? '' : pickStr(detail.asset_manager_name_snapshot, '')
 }
 
 /**
@@ -526,6 +547,10 @@ const resetForm = () => {
     assetForm.asset_applicant_name = ''
     assetForm.asset_manager = ''
     assetForm.asset_manager_name = ''
+    // 【BF-223/3-2】新增模式清空快照提示（编辑态残留位不跨模式带入新增态）
+    snapshotHints.entry = ''
+    snapshotHints.applicant = ''
+    snapshotHints.manager = ''
     ElMessage.info('表单已重置')
   }
 }
