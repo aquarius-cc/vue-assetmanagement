@@ -76,6 +76,29 @@ describe('syncTableSelection', () => {
 
       expect(stub.calls).toEqual([{ row: rows[0], selected: false }])
     })
+
+    it('期望键含 undefined 时不产生 "undefined" 哨兵键（BF-226 防御）', () => {
+      // [BF-226] 模拟无类型运行时调用方：String(undefined)→"undefined" 恰与
+      // 行键字面量 'undefined' 相撞 → 未加守卫时该行被误选且信念集被污染
+      const rows = [{ code: 'undefined' }, { code: 'A' }]
+      const stub = createTableStub(rows)
+      const lastApplied = new Set<string>()
+
+      syncTableSelection(
+        stub.table,
+        rows,
+        ['A', undefined as unknown as string],
+        getRowKey,
+        lastApplied,
+        'rows',
+      )
+
+      expect(stub.calls).toEqual([
+        { row: rows[0], selected: false },
+        { row: rows[1], selected: true },
+      ])
+      expect([...lastApplied]).toEqual(['A'])
+    })
   })
 
   describe("trigger='keys'（对称差最小化）", () => {

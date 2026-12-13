@@ -47,7 +47,10 @@ function buildContext<T>(
   getRowKey: RowKeyOf<T>,
 ): SelectionContext {
   const desired = new Set<string>()
-  for (const key of keys) desired.add(String(key))
+  for (const key of keys) {
+    // [BF-226] undefined 期望键不归一为 "undefined" 哨兵键（utils 零改动显式例外，[HALT] 2026-12-12 会话批准，批次 5-4）
+    if (key !== undefined) desired.add(String(key))
+  }
 
   const pageKeys = new Set<string>()
   for (const row of rows) {
