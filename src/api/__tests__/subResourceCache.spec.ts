@@ -30,7 +30,11 @@ vi.mock('@/api/index', () => ({
   clearCacheByPattern: mockClearCacheByPattern,
 }))
 
-import { invalidateSubResourceCache } from '@/api/assetCache'
+import {
+  invalidateAssetCache,
+  invalidateAssetListCache,
+  invalidateSubResourceCache,
+} from '@/api/assetCache'
 import { brokenAssetAPI } from '@/api/brokenAsset'
 import { lostAssetAPI } from '@/api/lostAsset'
 import { foundAssetAPI } from '@/api/foundAsset'
@@ -275,5 +279,27 @@ describe('update 豁免留痕（接入后转绿）', () => {
     await lostAssetAPI.updateLostAsset({ recordcode: 'RC-L1' } as never)
     const subPatterns = patterns().filter((p) => /^\/assets\/lost-assets\/[^?]+\/$/.test(p))
     expect(subPatterns).toEqual([])
+  })
+})
+
+describe('薄壳→clearCacheByPattern 调用序列契约（[批次4/G8] 静态护栏 FR-C 的运行时桥接）', () => {
+  it('invalidateAssetListCache 等价空数组语义：仅清列表 key，不得宽失效', () => {
+    // 与 invalidateByRoot('/assets/assets/', []) 同构（P0-3）：只清 `{base}?`
+    invalidateAssetListCache()
+    expect(patterns()).toEqual(['/assets/assets/?'])
+    expect(patterns()).not.toContain('/assets/assets/')
+  })
+
+  it('invalidateAssetCache 空值降级宽失效：单次 root pattern', () => {
+    invalidateAssetCache()
+    expect(patterns()).toEqual(['/assets/assets/'])
+    invalidateAssetCache(null)
+    expect(patterns()).toEqual(['/assets/assets/', '/assets/assets/'])
+  })
+
+  it('invalidateAssetCache 精确失效：详情 + 列表各一次', () => {
+    invalidateAssetCache('RC-1')
+    expect(patterns().filter((p) => p === '/assets/assets/RC-1/')).toHaveLength(1)
+    expect(patterns().filter((p) => p === '/assets/assets/?')).toHaveLength(1)
   })
 })
