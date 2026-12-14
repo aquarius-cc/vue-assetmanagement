@@ -13,7 +13,8 @@
     "src/composables/useAssetDetailHandoff.ts",
     "!src/stores/**/*.spec.ts",
     "!src/stores/**/__tests__/**/*.ts",
-    "!src/stores/**/*.test.ts"
+    "!src/stores/**/*.test.ts",
+    "!src/composables/useGroupedAssetSelection.ts"
   ],
   "thresholds": {
     "high": 80,

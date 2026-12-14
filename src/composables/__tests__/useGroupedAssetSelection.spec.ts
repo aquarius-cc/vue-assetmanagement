@@ -100,6 +100,13 @@ describe('useGroupedAssetSelection', () => {
  * 靠引用不等捕获）；就地 mutate（push/splice/索引赋值同一数组）会破坏该前提 →
  * 信念集陈旧（BF-226 已知边界②）。本锁禁就地变更方法回潮 + 断言整体赋值形态存在，
  * 双断言稳定模式、不硬编码行号。
+ *
+ * ⚠️ 配套约束：useGroupedAssetSelection.ts 已豁免 stryker mutate 作用域
+ * （stryker.config.json `!` 排除项，2026-12-14）——源文锁与插桩结构性冲突：
+ * stryker 对 mutate 作用域文件插桩后，dry-run 中本锁读到插桩内容致正则失配
+ * （CI「前端-变异测试」job 曾因此红，本地 dry-run 同形态复现后豁免修复）。
+ * 勿将该文件加回 mutate 作用域，否则本锁在 stryker 下必红；文件的行为契约
+ * 仍由本 spec 行为例 + 上述源文锁双守护，变异验证仅失去该文件的 mutant 生成。
  */
 describe('BF-228/6-3B 源码锁（selectedCodes 整体赋值不变量）', () => {
   const specPath = expect.getState().testPath ?? ''
