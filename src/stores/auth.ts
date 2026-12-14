@@ -37,7 +37,7 @@ import { DEFAULT_ROLE } from '@/constants/roles'
 import { decodeJWTPayload } from '@/utils/decodeJwt'
 import { logError, logWarn, resetTraceId } from '@/utils/logger'
 import { clearAllCache, setCacheIdentityScope } from '@/api/request'
-import { isTransientError } from '@/utils/requestErrors'
+import { isTransientError, classifyAuthFailure } from '@/utils/requestErrors'
 
 // [P1/A-2] 认证失败判定去重：同一 error 对象引用只判定一次（防 getAuthInfo→guard 链
 // 对同一错误二次 silentLogout/二次日志）。必须 keyed 在原始对象引用上——调用方
@@ -80,9 +80,15 @@ export const useAuthStore = defineStore('AuthUser', () => {
    * 二次进入时直接返回缓存判定，不重复 silentLogout/logError。调用方必须复用原
    * 对象再抛（变异 message 可以），不得 new Error——否则身份断裂，去重失效。
    * 非对象错误（如 JSON.parse 的 SyntaxError 亦为对象；纯 string/number）恒终态。
+   *
+   * [BF-228/6-1] 三态化（R1 收口，BF-225 边界①）：classifyAuthFailure 取代
+   * isTransientError 布尔判定——'canceled' 与 'terminal' 均归 false（非瞬时），
+   * 布尔契约与旧实现逐位一致（三守卫点 guards.ts:176/201/260 不动）。
+   * ⚠️ 认证链当前无 AbortSignal → 'canceled' 分支不可达（纯语义补全）；
+   * 将来给认证链接线取消信号时，须升级为 kind 分支（canceled 不得登出/不得重试）。
    */
   function handleAuthFailure(error: unknown, scope: string): boolean {
-    const transient = isTransientError(error)
+    const transient = classifyAuthFailure(error) === 'transient'
     const isObj = typeof error === 'object' && error !== null
     if (!isObj || !handledAuthErrors.has(error as object)) {
       if (isObj) handledAuthErrors.add(error as object)

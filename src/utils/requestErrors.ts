@@ -4,6 +4,7 @@
  * @exports
  *   - isRequestCanceled: 主动取消判定（CanceledError/取消信号）
  *   - isTransientError: 瞬时错误判定（网络/429/5xx，排除主动取消）
+ *   - classifyAuthFailure: 认证失败三态分类（canceled/transient/terminal，BF-228/6-1）
  */
 import { isAxiosError } from 'axios'
 
@@ -34,4 +35,21 @@ export function isTransientError(error: unknown): boolean {
     isAxiosError(error) &&
     (!error.response || error.response.status === 429 || error.response.status >= 500)
   )
+}
+
+/**
+ * 认证失败三态分类（BF-228/6-1，R1 收口；BF-225 边界①）：
+ *   - 'canceled'：主动取消（isRequestCanceled 双判）——非故障，不触发重试/登出
+ *   - 'transient'：瞬时故障（无响应/429/5xx）——保留会话，可重试
+ *   - 'terminal'：终态失效（4xx 非 429 / 非 Axios / 非对象）——已登出，不重试
+ * 优先级 canceled → transient → terminal（取消短路先行，与 isTransientError 同源）。
+ * 组合既有两函数、不复制判定逻辑（DR-1）；auth.ts handleAuthFailure 以
+ * `classifyAuthFailure(error) === 'transient'` 取布尔，与旧 isTransientError 返回值
+ * 逐位一致（三守卫点 guards.ts:176/201/260 布尔契约不动）。
+ */
+export type AuthFailureKind = 'canceled' | 'transient' | 'terminal'
+
+export function classifyAuthFailure(error: unknown): AuthFailureKind {
+  if (isRequestCanceled(error)) return 'canceled'
+  return isTransientError(error) ? 'transient' : 'terminal'
 }
