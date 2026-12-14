@@ -1,6 +1,7 @@
 // TECHNICAL_DEBT: >500 lines（存量文件，2026-07-07 基线前已超限；本次修改新增 <50 行，暂不拆分）
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { AxiosError } from 'axios'
+import { createPinia, setActivePinia } from 'pinia'
 import { notificationAPI } from '@/api/notification'
 
 vi.mock('element-plus', () => ({
@@ -87,6 +88,10 @@ import { resetSharedNotificationConnectionForTest, useNotification } from '../us
 
 describe('useNotification', () => {
   beforeEach(() => {
+    // [S12/B-32 硬前置] useNotification 已收敛 store 单源（ADR-002）：
+    // 缺 active Pinia 时 useNotificationStore() 抛错 → 全文件用例必红。每例新建
+    // 干净 store 实例（数据态随 Pinia 实例隔离，重置语义与收敛前实例级一致）。
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     resetSharedNotificationConnectionForTest() // [M-21] 单例跨用例状态归零，禁放宽断言掩盖
     wsInstances.length = 0
@@ -240,7 +245,9 @@ describe('useNotification', () => {
     expect(notificationAPI.markRead).not.toHaveBeenCalled() // 已读早返回，不打 REST
   })
 
-  it('【MA-21】getUnreadCount 失败 → logError 留痕(不静默)', async () => {
+  // [S12/B-32] fetchUnreadCount 已下移 store：logError tag 归属 'stores/notificationStore'
+  // （标题即断言意图；:250-253 原断 'composables/useNotification' 为收敛前落点）
+  it('【MA-21】getUnreadCount 失败 → logError 留痕(不静默；下移后 tag 归属 stores/notificationStore)', async () => {
     const { logError } = await import('@/utils/logger')
     ;(notificationAPI.getUnreadCount as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
       new Error('network'),
@@ -248,7 +255,7 @@ describe('useNotification', () => {
     const { fetchUnreadCount } = useNotification()
     await fetchUnreadCount()
     expect(logError).toHaveBeenCalledWith(
-      'composables/useNotification',
+      'stores/notificationStore',
       '获取未读数量失败',
       expect.anything(),
     )

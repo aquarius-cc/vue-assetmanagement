@@ -4,8 +4,9 @@
  * @exports
  *   - notificationAPI: 通知 API 对象（包含所有通知相关方法）
  * @callers
- *   - composables/useNotification: 通知组合式函数
- *   - views/NotificationList: 通知列表视图
+ *   - stores/notificationStore: 通知 Store（[S12/B-32] 唯一直调方；composable 与
+ *     NotificationList 经 store 转发，不再直调本 API）
+ *   - views/NotificationList: 通知列表视图（经 store 间接）
  * @dependsOn
  *   - api/request.ts: 直接使用 get/post/unwrapResponse
  *   - types/notification: 通知相关类型定义

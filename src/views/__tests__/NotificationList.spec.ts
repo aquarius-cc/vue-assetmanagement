@@ -110,6 +110,13 @@ describe('NotificationList 四场景（S10 薄适配层）', () => {
     mockStore.notifications = []
     mockStore.pagination = { page: 1, page_size: 20, total: 0 }
     mockStore.loading = false
+    // [S12/B-32] fetchNotifications 现返回写回载荷（ADR-002）：默认 vi.fn() 返回
+    // undefined → fetcher 判 !payload → skipWrite → 行/页码用例必红。必须补
+    // mockImplementation 镜像真实载荷形状（闭包读 mockStore 属性，用例内赋值后可读到）
+    mockStore.fetchNotifications.mockImplementation(async () => ({
+      results: mockStore.notifications,
+      count: mockStore.pagination.total,
+    }))
   })
 
   it('搜索：查询按钮以筛选参数发起第 1 页请求', async () => {
@@ -234,5 +241,30 @@ describe('NotificationList 四场景（S10 薄适配层）', () => {
   // 已覆盖 v-model 回潮致守卫命中的必红路径，此处仅锁正向绑定形态在场。
   it('静态锁：:page="currentPage" 单向绑定在场', () => {
     expect(nlSource).toContain(':page="currentPage"')
+  })
+
+  // [S12/B-32] skipWrite 映射（ADR-002 边界③）：store.fetchNotifications 过期返回
+  // null → fetcher 映射 skipWrite → usePagedList 跳过写回，表格保留旧数据不写空。
+  // mockResolvedValueOnce(null) 仅覆盖首调用，其后回落 beforeEach 的 mockImplementation。
+  it('skipWrite：store 过期返回 null 时表格保留旧数据不写空', async () => {
+    mockStore.pagination.total = 2
+    mockStore.notifications = [makeItem(1), makeItem(2)]
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 基线：旧数据已渲染
+    expect(wrapper.findAll('.trow')).toHaveLength(2)
+
+    // 抢占：新请求推进 seq 使在途旧请求过期 → store 返回 null → skipWrite 不写回
+    mockStore.fetchNotifications.mockResolvedValueOnce(null)
+    const typeSelect = wrapper.findAll('select').at(0)
+    await typeSelect!.setValue('approval')
+    const queryBtn = wrapper.findAll('button').find((b) => b.text().includes('查询'))
+    await queryBtn!.trigger('click')
+    await flushPromises()
+
+    expect(mockStore.fetchNotifications).toHaveBeenCalled()
+    // skipWrite 生效：表格仍为旧 2 行，未被空结果覆盖
+    expect(wrapper.findAll('.trow')).toHaveLength(2)
   })
 })

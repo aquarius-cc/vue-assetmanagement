@@ -5,6 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { defineComponent } from 'vue'
 import { mount } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
 import { resetSharedNotificationConnectionForTest, useNotification } from '../useNotification'
 
 vi.mock('element-plus', () => ({
@@ -79,6 +80,10 @@ const Consumer = defineComponent({
 
 describe('useNotification 共享连接单例 [M-21]', () => {
   beforeEach(() => {
+    // [S12/B-32 硬前置] useNotification 已收敛 store 单源（ADR-002）：
+    // 缺 active Pinia 时 useNotificationStore() 抛错。镜像契约 spec 方式；
+    // mount(Consumer) 在活跃 Pinia 下自动注入，无需 global.plugins（出现告警再补）。
+    setActivePinia(createPinia())
     vi.clearAllMocks()
     MockWebSocket.reset()
     resetSharedNotificationConnectionForTest()

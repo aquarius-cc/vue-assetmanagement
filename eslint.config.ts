@@ -107,6 +107,10 @@ export default defineConfigWithVueTs(
   //           应下沉进 store/service。
   // 现状 10 个 composable 均属「允许」一类, 审计记录见
   // Rules_Fiels/Duplicate_Codes/complete-patterns.md(A-45 决策)。
+  // [S12/B-32 注记 2026-12-14] useNotification 曾属「承载状态机」违规形态
+  // (自持 listRequestSeq/fetchError/isMarkingAll), 已下沉 notificationStore
+  // 为单源, 现仅余 WS 连接适配 + store 转发——回到「允许」一类(facade),
+  // 不改本规则(rule 未动)。登记见 docs/adr/ADR-002-fetchNotifications-store-convergence.md。
   {
     name: 'app/store-layer-no-direct-api',
     files: ['src/components/**/*.vue', 'src/views/**/*.vue'],

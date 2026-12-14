@@ -12,6 +12,10 @@ vi.mock('@/api/notification', () => ({
   },
 }))
 
+vi.mock('@/utils/logger', () => ({
+  logError: vi.fn(),
+}))
+
 const makeItem = (id: number, is_read = false): NotificationItem =>
   ({
     id,
@@ -237,7 +241,10 @@ describe('NotificationStore', () => {
       expect(notificationStore.loading).toBe(false)
     })
 
-    it('过期请求抛错时不得复位最新请求的 loading', async () => {
+    // [S12/B-32] 收敛后语义变更：过期错误吞掉返回 null（ADR-002 skipWrite 通道），
+    // 不再外抛——本用例原断 rejects.toThrow('stale') 为收敛前语义，按裁决改写为
+    // resolves.toBeNull()；「过期错误不得复位最新请求 loading」的守卫语义由下行断言保持
+    it('过期请求抛错返回 null 且不得复位最新请求的 loading（收敛后 skipWrite 语义）', async () => {
       const { notificationAPI } = await import('@/api/notification')
       let rejectFirst!: (e: unknown) => void
       let resolveSecond!: (v: unknown) => void
@@ -258,12 +265,201 @@ describe('NotificationStore', () => {
       const older = notificationStore.fetchNotifications({ page: 1, page_size: 20 })
       const newer = notificationStore.fetchNotifications({ page: 2, page_size: 20 })
       rejectFirst(new Error('stale'))
-      await expect(older).rejects.toThrow('stale')
-      expect(notificationStore.loading).toBe(true)
+      await expect(older).resolves.toBeNull() // 过期错误吞掉：null 而非外抛
+      expect(notificationStore.loading).toBe(true) // 过期错误不复位最新请求的 loading
 
       resolveSecond({ count: 0, results: [] })
       await newer
       expect(notificationStore.loading).toBe(false)
+    })
+
+    // [S12/B-32] 过期错误吞掉返回 null（ADR-002：供 List skipWrite，不外抛）
+    it('过期请求返回 null 而非外抛（skipWrite 通道）', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      let rejectFirst!: (e: unknown) => void
+      let resolveSecond!: (v: unknown) => void
+      vi.mocked(notificationAPI.getNotifications)
+        .mockImplementationOnce(
+          () =>
+            new Promise((_r, rej) => {
+              rejectFirst = rej
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((r) => {
+              resolveSecond = r
+            }),
+        )
+
+      const older = notificationStore.fetchNotifications({ page: 1, page_size: 20 })
+      const newer = notificationStore.fetchNotifications({ page: 2, page_size: 20 })
+      resolveSecond({ count: 1, results: [makeItem(99)] })
+      await newer
+      rejectFirst(new Error('stale'))
+      await expect(older).resolves.toBeNull()
+    })
+  })
+
+  // ==========================================================================
+  // [S12/B-32] 收敛后新增状态与动作（ADR-002）：写回载荷 / 未读数 / 推送入口 /
+  // fetchError 不置 / isMarkingAll 守卫 / fetchUnreadCount 留痕
+  // ==========================================================================
+  describe('[S12/B-32] 写回载荷与新增状态', () => {
+    it('fetchNotifications 成功返回写回载荷（results + count）', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.getNotifications).mockResolvedValue({
+        count: 2,
+        results: [makeItem(1), makeItem(2)],
+      } as never)
+
+      const payload = await notificationStore.fetchNotifications({ page: 1, page_size: 20 })
+
+      expect(payload).not.toBeNull()
+      expect(payload!.results).toHaveLength(2)
+      expect(payload!.count).toBe(2)
+      // 载荷与 store 状态同值（List 适配层以 [...payload.results] 取快照）
+      expect(payload!.results).toEqual(notificationStore.notifications)
+    })
+
+    it('fetchNotifications 数组响应时以长度作为 count 写入载荷', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.getNotifications).mockResolvedValue([
+        makeItem(1),
+        makeItem(2),
+        makeItem(3),
+      ] as never)
+
+      const payload = await notificationStore.fetchNotifications({ page: 1, page_size: 3 })
+
+      expect(payload).not.toBeNull()
+      expect(payload!.count).toBe(3)
+      expect(notificationStore.pagination.total).toBe(3)
+    })
+
+    it('store 失败外抛异常且不置 fetchError（写入权归 composable）', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.getNotifications).mockRejectedValue(new Error('网络错误'))
+
+      await expect(notificationStore.fetchNotifications()).rejects.toThrow('网络错误')
+      // ADR-002：store 承载 fetchError 但本实现不写——List 失败不翻 Bell 错误面板
+      expect(notificationStore.fetchError).toBe(false)
+    })
+
+    it('markRead 已读项早返回不打 REST，未读成功后本地置位且未读数递减', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      const items = [makeItem(1, false), makeItem(2, true)]
+      vi.mocked(notificationAPI.getNotifications).mockResolvedValue({
+        count: 2,
+        results: items,
+      } as never)
+      await notificationStore.fetchNotifications()
+      notificationStore.unreadCount = 2
+
+      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
+      await notificationStore.markRead(2) // 已读项：早返回
+      expect(notificationAPI.markRead).not.toHaveBeenCalled()
+      expect(notificationStore.unreadCount).toBe(2)
+
+      await notificationStore.markRead(1) // 未读项：打 REST + 本地置位 + 未读递减
+      expect(notificationAPI.markRead).toHaveBeenCalledWith(1)
+      expect(notificationStore.notifications[0].is_read).toBe(true)
+      expect(notificationStore.unreadCount).toBe(1)
+    })
+
+    it('markRead 未读数已为 0 时递减不越界（Math.max 守卫）', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.getNotifications).mockResolvedValue({
+        count: 1,
+        results: [makeItem(1, false)],
+      } as never)
+      await notificationStore.fetchNotifications()
+      notificationStore.unreadCount = 0
+
+      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
+      await notificationStore.markRead(1)
+
+      expect(notificationStore.unreadCount).toBe(0)
+      expect(notificationStore.notifications[0].is_read).toBe(true)
+    })
+
+    it('applyNotificationPush 替换式插入头部且未读数 +1（禁 unshift）', () => {
+      notificationStore.notifications = [makeItem(1), makeItem(2)]
+      notificationStore.unreadCount = 0
+
+      notificationStore.applyNotificationPush(makeItem(3, false))
+
+      // 替换式：新数组头部插入，旧数组不变（快照隔离语义）
+      expect(notificationStore.notifications.map((n) => n.id)).toEqual([3, 1, 2])
+      expect(notificationStore.unreadCount).toBe(1)
+      // 不改 pagination.total（Bell 不消费；List 快照隔离——ADR-002 边界②）
+      expect(notificationStore.pagination.total).toBe(0)
+    })
+
+    it('markAllRead 成功后全部置已读且未读数清零', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.getNotifications).mockResolvedValue({
+        count: 2,
+        results: [makeItem(1, false), makeItem(2, false)],
+      } as never)
+      await notificationStore.fetchNotifications()
+      notificationStore.unreadCount = 2
+
+      vi.mocked(notificationAPI.markAllRead).mockResolvedValue({ marked_count: 2 })
+      const result = await notificationStore.markAllRead()
+
+      expect(result).toEqual({ marked_count: 2 })
+      expect(notificationStore.notifications.every((n) => n.is_read)).toBe(true)
+      expect(notificationStore.unreadCount).toBe(0)
+      expect(notificationStore.isMarkingAll).toBe(false) // finally 复位
+    })
+
+    it('markAllRead 并发守卫：进行中第二次调用早退且不打 REST', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      let resolveGate!: (v: unknown) => void
+      vi.mocked(notificationAPI.markAllRead).mockReturnValue(
+        new Promise((r) => {
+          resolveGate = r
+        }),
+      )
+
+      const first = notificationStore.markAllRead()
+      const second = notificationStore.markAllRead() // 守卫早退（isMarkingAll 已置位）
+      expect(notificationAPI.markAllRead).toHaveBeenCalledTimes(1)
+      expect(await second).toBeUndefined()
+
+      resolveGate({ marked_count: 0 })
+      await first
+      expect(notificationStore.isMarkingAll).toBe(false)
+    })
+
+    it('markAllRead 失败时 isMarkingAll 复位（finally 保证可重试）', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.markAllRead).mockRejectedValue(new Error('server down'))
+
+      await expect(notificationStore.markAllRead()).rejects.toThrow('server down')
+      expect(notificationStore.isMarkingAll).toBe(false)
+    })
+
+    it('fetchUnreadCount 成功写入未读数', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      vi.mocked(notificationAPI.getUnreadCount).mockResolvedValue({ count: 5 })
+
+      await notificationStore.fetchUnreadCount()
+
+      expect(notificationStore.unreadCount).toBe(5)
+    })
+
+    it('fetchUnreadCount 失败留痕 logError(stores/notificationStore) 且不抛不置错', async () => {
+      const { notificationAPI } = await import('@/api/notification')
+      const { logError } = await import('@/utils/logger')
+      const err = new Error('network')
+      vi.mocked(notificationAPI.getUnreadCount).mockRejectedValue(err)
+
+      await expect(notificationStore.fetchUnreadCount()).resolves.toBeUndefined()
+
+      expect(logError).toHaveBeenCalledWith('stores/notificationStore', '获取未读数量失败', err)
+      expect(notificationStore.unreadCount).toBe(0)
     })
   })
 })

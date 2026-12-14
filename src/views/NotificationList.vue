@@ -34,8 +34,10 @@ const filters = reactive({
 
 const notificationStore = useNotificationStore()
 
-// [S10/M-14] usePagedList 薄适配层：store.fetchNotifications 返回 void（写 store 态），
-// 适配为 { results, count }；store 签名零改动。列表/分页/请求序号守卫由 usePagedList 统一承载。
+// [S10/M-14] usePagedList 薄适配层：[S12/B-32] store.fetchNotifications 返回写回载荷
+// 或 null（过期/被抢占，ADR-002）；null → skipWrite 不写回（usePagedList.ts:87-89），
+// 保留现有表格数据。浅拷贝 [...payload.results] 取快照隔离 store 数组（推送/覆盖不
+// 污染已渲染页；ADR-002 边界①②③）。列表/分页/请求序号守卫由 usePagedList 统一承载。
 const {
   list: notifications,
   loading,
@@ -50,11 +52,9 @@ const {
   errorMessage: '加载通知列表失败',
   fixedParams: {},
   fetcher: async (params) => {
-    await notificationStore.fetchNotifications(params as NotificationFilterParams)
-    return {
-      results: notificationStore.notifications,
-      count: notificationStore.pagination.total,
-    }
+    const payload = await notificationStore.fetchNotifications(params as NotificationFilterParams)
+    if (!payload) return { results: [], count: 0, skipWrite: true }
+    return { results: [...payload.results], count: payload.count }
   },
 })
 
