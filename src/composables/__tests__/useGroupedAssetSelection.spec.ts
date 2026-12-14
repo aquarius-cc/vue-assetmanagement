@@ -12,6 +12,8 @@
  */
 import { ref } from 'vue'
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 import { useGroupedAssetSelection } from '@/composables/useGroupedAssetSelection'
 import type { AssetGroupSummary } from '@/types/asset'
@@ -89,5 +91,27 @@ describe('useGroupedAssetSelection', () => {
     summaries.value = [row('g9', 1, ['Z9'])]
     expect(sel.isRowSelected('A1')).toBe(true)
     expect(sel.selectedGroupKeys.value).toEqual([])
+  })
+})
+
+/**
+ * [BF-228/6-3B] selectedCodes 整体赋值不变量（绿色不变量，非红绿题——接线前即绿）：
+ * GACT 两 watch 去 deep 的前提是生产唯一调用方恒整体替换 selectedCodes（浅 watch
+ * 靠引用不等捕获）；就地 mutate（push/splice/索引赋值同一数组）会破坏该前提 →
+ * 信念集陈旧（BF-226 已知边界②）。本锁禁就地变更方法回潮 + 断言整体赋值形态存在，
+ * 双断言稳定模式、不硬编码行号。
+ */
+describe('BF-228/6-3B 源码锁（selectedCodes 整体赋值不变量）', () => {
+  const specPath = expect.getState().testPath ?? ''
+  const src = readFileSync(join(dirname(specPath), '..', 'useGroupedAssetSelection.ts'), 'utf8')
+
+  it('selectedCodes.value 禁就地变更方法（push/splice 等回潮即红）', () => {
+    expect(src).not.toMatch(/selectedCodes\.value\.(push|splice|unshift|pop|shift|sort|reverse)\(/)
+  })
+
+  it('selectedCodes.value 恒整体赋值形态存在（新数组/字面量/三元分支）', () => {
+    expect(src).toMatch(/selectedCodes\.value\s*=\s*\[/)
+    expect(src).toMatch(/selectedCodes\.value\s*=\s*\[\.\.\./)
+    expect(src).toMatch(/selectedCodes\.value\s*=\s*isRowSelected/)
   })
 })

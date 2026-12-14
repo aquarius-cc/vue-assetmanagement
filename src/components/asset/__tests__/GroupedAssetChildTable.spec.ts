@@ -367,14 +367,14 @@ describe('GroupedAssetChildTable · 受控勾选差集（性能③）', () => {
   })
 
   // ===== [P5-3] 空 asset_code 行哨兵统一（分触发源断言，终稿锁定） =====
-  // keys：tableSelection.ts:127 continue → 零 toggle，信念集不含该键；
-  // rows：:86 显式 toggleRowSelection(row, false, true) → 恰好 1 次强制取消。
+  // keys：tableSelection applySymmetricDiff 空键 continue → 零 toggle，信念集不含该键；
+  // rows：applyAllRows 逐行显式 toggleRowSelection(row, false, true) → 恰好 1 次强制取消。
   const ROWS_EMPTY_KEY = [
     { recordcode: 'RC-E1', asset_code: '' },
     { recordcode: 'RC-E2', asset_code: 'ZC009' },
   ] as AssetDetail[]
 
-  it('P5-3 空 asset_code 行 · keys 触发源：零 toggle（:127 continue）', async () => {
+  it('P5-3 空 asset_code 行 · keys 触发源：零 toggle（applySymmetricDiff 空键 continue）', async () => {
     isolate()
     const wrapper = mountChild({ props: { rows: ROWS_EMPTY_KEY, selectedKeys: [] } })
     await flushTick(wrapper)
@@ -386,11 +386,11 @@ describe('GroupedAssetChildTable · 受控勾选差集（性能③）', () => {
     await wrapper.setProps({ selectedKeys: [] })
     await flushTick(wrapper)
 
-    // 空键行在 applySymmetricDiff :127 被 continue → 零 toggle
+    // 空键行在 applySymmetricDiff 被 continue（空键跳过分支）→ 零 toggle
     expect(toggle).not.toHaveBeenCalled()
   })
 
-  it('P5-3 空 asset_code 行 · rows 触发源：恰好 1 次强制 false（:86）', async () => {
+  it('P5-3 空 asset_code 行 · rows 触发源：恰好 1 次强制 false（applyAllRows 显式置位）', async () => {
     isolate()
     const wrapper = mountChild({ props: { rows: ROWS_EMPTY_KEY, selectedKeys: [] } })
     await flushTick(wrapper)
@@ -401,7 +401,7 @@ describe('GroupedAssetChildTable · 受控勾选差集（性能③）', () => {
     await wrapper.setProps({ rows: [...ROWS_EMPTY_KEY] })
     await flushTick(wrapper)
 
-    // applyAllRows :86 对每行显式置位：空键行 key===undefined → false（恰 1 次），
+    // applyAllRows 对每行显式置位：空键行 key===undefined → false（恰 1 次），
     // ZC009 行不在期望中 → 亦 false（共 2 次；空键行那条断言第二参 false/第三参 true）
     expect(toggle).toHaveBeenCalledTimes(2)
     const emptyKeyCall = toggle.mock.calls.find((c) => (c[0] as AssetDetail).asset_code === '')

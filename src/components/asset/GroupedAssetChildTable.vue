@@ -215,8 +215,8 @@ const dataColFixed = (col: TableColumn): 'left' | undefined =>
 
 /**
  * 勾选键提取（P5-3 哨兵统一）：asset_code 空/缺省 → undefined（无行标识）。
- * utils/tableSelection 对 undefined 键天然兼容（buildContext :55 跳过 /
- * applyAllRows :86 强制 false / applySymmetricDiff :127 continue），零改动。
+ * utils/tableSelection 对 undefined 键天然兼容（buildContext 期望键循环跳过 /
+ * applyAllRows 逐行显式置 false / applySymmetricDiff 空键 continue），零改动。
  * 信念集与 sync 均以本函数为键源；getRowKey 仅 :row-key 渲染用（空串哨兵）。
  */
 const getSelectionKey = (row: AssetDetail): string | undefined => row.asset_code || undefined
@@ -282,14 +282,15 @@ const handleSelectionChange = (rows: AssetDetail[]): void => {
 // rows 翻页替换 → 'rows' 全量置位；selectedKeys 外部变更 → 'keys' 对称差最小化。
 // [P5-3 去 deep 契约] 两 watch 均去 deep（浅 watch 漏触发真因：getter 返回同一引用
 // → 新旧值 Object.is 相等 → 不回调；Vue 3 Proxy 本身可追踪数组索引/length 变更）：
-// - rows：useGroupChildrenCache.ts:143-146 覆盖式替换（items 新数组、Map 整替、
+// - rows：useGroupChildrenCache 加载成功分支覆盖式替换（items 新数组、Map 整替、
 //   childrenOf 新引用）→ 浅 watch 恒可捕获。
 // - selectedKeys：生产唯一调用方 GroupedAssetTable 经 useGroupedAssetSelection
-//   恒整体替换 selectedCodes（:74/97/102）→ 浅 watch 恒可捕获。
+//   恒整体替换 selectedCodes（toggleGroupSelection/setGroupSelection/toggleRowSelection
+//   三函数均赋新数组，BF-228/6-3B 源码锁固化于 useGroupedAssetSelection.spec）→ 浅 watch 恒可捕获。
 //   ⚠️ 未来新增就地 mutate 调用方（push/splice/索引赋值同一数组）须恢复 deep
 //   或改父组件整体替换，否则信念集陈旧（登记 BF-226 已知边界②）。
-//   对照：CommonList.vue:359-363 selectedKeys watch 保留 deep（生产零调用方，
-//   兼容就地变更）。
+//   对照：CommonList 的 selectedKeys watch 保留 deep（生产零调用方，
+//   兼容就地变更，见其 [P5-3 契约注记]）。
 watch(
   () => props.rows,
   () => applySelectedKeys('rows'),
