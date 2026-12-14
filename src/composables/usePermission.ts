@@ -11,7 +11,7 @@
  */
 import { computed } from 'vue'
 import { useAuthStore } from '@/stores/auth'
-import { ROLE_HIERARCHY, ROLE_CODES } from '@/constants/roles'
+import { ROLE_HIERARCHY, ROLE_CODES, roleMeetsMinRole } from '@/constants/roles'
 
 // 角色层级定义已统一提取到 constants/roles.ts中
 // 从高到低，系统管理员 > 部门经理 > 资产管理员 > 审计员 > 普通用户
@@ -69,10 +69,12 @@ export function usePermission() {
 
   /**
    * 判断当前用户是否至少达到指定角色层级
+   * [BF-228/6-2] 走 roleMeetsMinRole 单源（菜单/路由双通道统一，P4-10）：
+   * 超管短路为显式语义，与旧 roleLevel=5 间接放行等价（布尔契约不变）。
    * @param minRole 最低要求的角色
    */
   function hasMinRole(minRole: string): boolean {
-    return roleLevel.value >= (ROLE_HIERARCHY[minRole] ?? 0)
+    return roleMeetsMinRole(role.value, isSuperuser.value, minRole)
   }
 
   /**

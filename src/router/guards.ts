@@ -17,7 +17,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useGroupedAssetSession } from '@/stores/groupedAssetSession'
 import { ElMessage } from 'element-plus'
-import { ROLE_CODES, ROLE_HIERARCHY } from '@/constants/roles'
+import { ROLE_CODES, roleMeetsMinRole } from '@/constants/roles'
 import { decodeJWTPayload } from '@/utils/decodeJwt'
 import { refreshAccessToken } from '@/utils/tokenRefresh'
 import { detectAuthChannel } from '@/utils/device'
@@ -78,10 +78,10 @@ function checkRoleAccess(
   if (isSuperuser) return true
 
   // 优先使用 meta 声明（适用于含 :code 动态段的路由）
+  // [BF-228/6-2] 走 roleMeetsMinRole 单源（与菜单通道 usePermission.hasMinRole 统一）；
+  // isSuperuser 已在本函数入口短路，传参为与单源函数契约一致的防御性传递。
   if (requiredMinRole) {
-    const userLevel = ROLE_HIERARCHY[userRole] ?? 0
-    const requiredLevel = ROLE_HIERARCHY[requiredMinRole] ?? 0
-    return userLevel >= requiredLevel
+    return roleMeetsMinRole(userRole, isSuperuser, requiredMinRole)
   }
 
   // fallback: 静态路径前缀匹配（适用于系统配置等无动态段的路由）
