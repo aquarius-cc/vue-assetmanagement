@@ -21,7 +21,7 @@
     "test:mutate": "stryker run",
     "test:coverage": "vitest run --coverage",
     "test:unit": "vitest run --exclude 'src/__tests__/**'",
-    "test:integration": "vitest run --include 'src/__tests__/**'"
+    "test:integration": "vitest run src/__tests__"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
