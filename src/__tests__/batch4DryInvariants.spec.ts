@@ -1,5 +1,6 @@
-/** [批次4 C8] 批次 4 DRY 不变量护栏：11 断言 + 4 夹具（零正则，AR-2）
- *  断言 = 六个收敛项的在场/归零不变量；夹具 = 红态字符串样本经同一断言原语验证「复活会被抓」
+/** [批次4 C8] 批次 4 DRY 不变量护栏：17 断言 + 8 夹具（零正则，AR-2）
+ *  断言 = 六个收敛项（M-16/M-14/M-13/M-15/M-11/M-08）+ P6-3 家族 6 断言（B1-B6）的在场/归零不变量；
+ *  夹具 = 红态字符串样本经同一断言原语验证「复活会被抓」（F1-F8）。
  *  （护栏自身变异敏感性自测，先红语义内嵌）。
  */
 import { readFileSync, existsSync } from 'node:fs'
@@ -21,7 +22,25 @@ const B_FILE_TOKEN = 'margin: 20px 0 16px 0'
 const hasCNeighborhood = (s: string) =>
   s.includes('margin-bottom: 12px') && s.includes('padding-bottom: 8px')
 
-describe('批次4 DRY 不变量（六项收敛护栏，11 断言）', () => {
+// P6-3/W-4（2026-12-15）：D/E 家族不变量断言原语（夹具与现网共用，零正则）
+const D_FILES = [
+  'components/componentsdetails/detils/DamagedAssetBasicDetails.vue',
+  'components/componentsdetails/detils/HardDiskSNBasicDetails.vue',
+  'components/componentsdetails/detils/OperationLogDetail.vue',
+  'components/componentsdetails/detils/UnregisteredAssetBasicDetails.scss',
+  'components/componentsdetails/detils/WasteAssetBasicDetails.vue',
+]
+const E_FILES = [
+  'components/DashboardAlertsSection.vue',
+  'components/DashboardDistributionSection.vue',
+]
+const hasLocalTitleIndent = (s: string) =>
+  s.includes('.section-title {') && s.includes('margin-left: 4px;')
+const hasDashboardTitleInclude = (s: string) =>
+  s.includes('@include section-title;') &&
+  s.includes("@use '@/assets/styles/dashboard-sections' as *;")
+
+describe('批次4 DRY 不变量（六项收敛护栏 + P6-3 家族 6 断言，17 断言）', () => {
   // ---------- M-16：表单输入深度覆盖单源 ----------
   const mixinFile = read('assets/styles/common-forms.scss')
 
@@ -189,9 +208,30 @@ describe('批次4 DRY 不变量（六项收敛护栏，11 断言）', () => {
       expect(read(f), f).toContain("@use '@/assets/styles/common-forms.scss' as *;")
     }
   })
+
+  // ---------- P6-3/W-4（2026-12-15）：D/E 家族收口护栏 ----------
+  it('B5. P6-3/W-4：E 家族 2 文件 @include section-title 必要消费在场（防误删丢失标题与圆点样式）', () => {
+    for (const f of E_FILES) {
+      expect(hasDashboardTitleInclude(read(f)), f).toBe(true)
+    }
+  })
+
+  it('B6. P6-3/W-4：D 家族 5 文件本地块归零 + card-header mixin 含 span.section-title 单源 + ContractOfDetails 例外保留', () => {
+    for (const f of D_FILES) {
+      expect(hasLocalTitleIndent(read(f)), f).toBe(false)
+    }
+    expect(
+      hasLocalTitleIndent(read('components/componentsdetails/detils/ContractOfDetails.vue')),
+    ).toBe(true)
+    const mixinStart = mixinFile.indexOf('@mixin card-header')
+    const mixinEnd = mixinFile.indexOf('@mixin', mixinStart + 1)
+    const mixinBody = mixinFile.slice(mixinStart, mixinEnd === -1 ? undefined : mixinEnd)
+    expect(mixinBody).toContain('span.section-title')
+    expect(mixinBody).toContain('margin-left: 4px;')
+  })
 })
 
-describe('批次4 护栏夹具（4 个红态样本，验证复活会被抓）', () => {
+describe('批次4 护栏夹具（8 个红态样本，验证复活会被抓）', () => {
   it('F1. 红态样本：interface SearchForm 复活 → hasSearchForm 为真', () => {
     const fixture = 'interface SearchForm {\n  asset_code: string\n}'
     expect(hasSearchForm(fixture)).toBe(true)
@@ -221,5 +261,17 @@ describe('批次4 护栏夹具（4 个红态样本，验证复活会被抓）', 
   it('F6. 红态样本：C 家族邻接 token 复活 → hasCNeighborhood 为真（护栏能抓回潮）', () => {
     const fixture = '.section-title {\n  margin-bottom: 12px;\n  padding-bottom: 8px;\n}'
     expect(hasCNeighborhood(fixture)).toBe(true)
+  })
+
+  // ---------- P6-3/W-4 红态夹具（2026-12-15，护栏敏感性自测，与 B5/B6 共用原语） ----------
+  it('F7. 红态样本：D 家族本地块复活 → hasLocalTitleIndent 为真（护栏能抓回潮）', () => {
+    const fixture = '.section-title {\n  margin-left: 4px;\n}'
+    expect(hasLocalTitleIndent(fixture)).toBe(true)
+  })
+
+  it('F8. 红态样本：E 家族缺 @include section-title → hasDashboardTitleInclude 为假（护栏能抓误删）', () => {
+    const fixture =
+      ".section-title {\n  @include section-title-block;\n}\n@use '@/assets/styles/dashboard-sections' as *;"
+    expect(hasDashboardTitleInclude(fixture)).toBe(false)
   })
 })

@@ -253,9 +253,6 @@ const handleExport = async () => {
 .section-header {
   @include card-header();
 }
-.section-title {
-  margin-left: 4px;
-}
 .info-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));

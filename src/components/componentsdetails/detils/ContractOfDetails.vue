@@ -290,6 +290,9 @@ const handleExport = async (): Promise<void> => {
   background-color: var(--card-background-light);
   border-bottom: 1px solid var(--border-color-light);
 }
+// P6-3/W-4 例外（2026-12-15 核查登记）：本文件 .section-header 为仿 info-card 的手写块
+// （:282-292，--text-dark / 12px 16px / 平涂背景，未 @include card-header），
+// 改用 card-header mixin 会造成视觉变化，故保留本地 4px 缩进块，不随 D 家族其余 5 文件归并。
 .section-title {
   margin-left: 4px;
 }

@@ -686,6 +686,12 @@ $breakpoint-tablet: 1024px;
     font-size: 16px;
     color: var(--text-primary);
   }
+
+  // P6-3/W-4（2026-12-15）：详情页标题 span 的 4px 图标缩进单源
+  // （D 家族 5 文件本地块归并；ContractOfDetails.vue 为例外，见其注释）
+  span.section-title {
+    margin-left: 4px;
+  }
 }
 
 // ========== N. 表单输入深度覆盖单源（C6/M-16） ==========
