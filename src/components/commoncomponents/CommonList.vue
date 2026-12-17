@@ -439,10 +439,6 @@ defineExpose({
   word-break: var(--table-body-word-break, normal);
 }
 
-.table-container :deep(.el-table__body tr:hover > td) {
-  background-color: var(--table-row-hover-bg, var(--background-color));
-}
-
 .table-container :deep(.el-table--border) {
   border: none;
 }

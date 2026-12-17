@@ -140,7 +140,7 @@
   --table-header-word-break: normal;
   --table-body-word-break: normal;
   --table-header-bg: var(--card-background-light);
-  --table-row-hover-bg: var(--background-color);
+  --table-row-hover-bg: var(--el-fill-color-light);
   --table-layout: auto;
   --table-width: 100%;
   /* --table-min-width 已退役（v2.9.12）：min-width 加在 .el-table 根会撑开 EP 的

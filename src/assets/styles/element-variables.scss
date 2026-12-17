@@ -11,3 +11,8 @@
 .el-message .el-message__content {
   white-space: pre-line;
 }
+
+/* EP 表格行悬停底色桥接（C-22）：改"值"而非"规则"，绕开与 EP 自带 hover 规则的特异度并列 */
+body .el-table {
+  --el-table-row-hover-bg-color: var(--table-row-hover-bg, var(--el-fill-color-light));
+}

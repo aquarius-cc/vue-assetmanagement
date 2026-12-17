@@ -381,10 +381,6 @@ $breakpoint-tablet: 1024px;
       border-bottom: 2px solid var(--border-color-light, #e4e7ed);
     }
 
-    .el-table__body-wrapper tr:hover {
-      background-color: var(--table-row-hover-bg, var(--background-color));
-    }
-
     .el-table__body-wrapper td {
       padding: var(--table-body-padding, 12px 12px);
       color: var(--text-regular);
