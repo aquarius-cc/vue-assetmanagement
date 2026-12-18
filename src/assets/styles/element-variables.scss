@@ -15,4 +15,13 @@
 /* EP 表格行悬停底色桥接（C-22）：改"值"而非"规则"，绕开与 EP 自带 hover 规则的特异度并列 */
 body .el-table {
   --el-table-row-hover-bg-color: var(--table-row-hover-bg, var(--el-fill-color-light));
+
+  /* EP 表格行/根底色桥接（批次 4/G2-4 案 B，2026-12-18）：暗色整表白底根因 = 项目暗色块
+     未覆盖 --el-fill-color-blank（EP 亮色 #fff）且 EP 官方暗色 css-vars 未加载。案 B 桥
+     行底进 --table-* 体系（与 hover 桥同构，(0,1,1) > EP 变量声明处 (0,1,0)），不覆盖
+     EP 全局 blank 令牌（G2-3 波及面锁表格）。亮色 = blank 同源 #fff 零回归；暗色 =
+     --table-tr-bg 暗色派生（G2-2 定稿，与 hover #2b2b2c 微差对标亮色量级）。断言见
+     tableTokens.spec.ts E-6。 */
+  --el-table-tr-bg-color: var(--table-tr-bg, var(--el-fill-color-blank));
+  --el-table-bg-color: var(--table-tr-bg, var(--el-fill-color-blank));
 }

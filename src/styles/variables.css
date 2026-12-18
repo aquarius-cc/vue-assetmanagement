@@ -141,6 +141,9 @@
   --table-body-word-break: normal;
   --table-header-bg: var(--card-background-light);
   --table-row-hover-bg: var(--el-fill-color-light);
+  /* 行底令牌（批次 4/G2-4 案 B，2026-12-18）：亮色 = EP 官方 blank 同源（#fff 零回归），
+     暗色块派生深色（G2-2）。经 element-variables.scss 桥 --el-table-tr/bg-bg-color。 */
+  --table-tr-bg: var(--el-fill-color-blank);
   --table-layout: auto;
   --table-width: 100%;
   /* --table-min-width 已退役（v2.9.12）：min-width 加在 .el-table 根会撑开 EP 的
@@ -280,6 +283,11 @@ html.dark {
   --el-fill-color-lighter: #262727;
   --el-fill-color-extra-light: #1d1e1f;
   --el-fill-color-dark: #3a3a3a;
+  /* 行底暗色派生（批次 4/G2-2，2026-12-18）：暗色整表白底根因修复——行底取
+     --background-color-light 同源 #1d1e1f，与 hover #2b2b2c 微差 1.180:1（对标亮色
+     #fff vs #f5f7fa 1.073:1 量级，hover 方向与亮色一致：暗行底 + 略亮 hover）。
+     经 element-variables.scss 桥 --el-table-tr/bg-bg-color（G2-4 案 B）。 */
+  --table-tr-bg: #1d1e1f;
   --el-mask-color: rgba(0, 0, 0, 0.8);
   --el-box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
   --el-box-shadow-light: 0 6px 16px rgba(0, 0, 0, 0.3);

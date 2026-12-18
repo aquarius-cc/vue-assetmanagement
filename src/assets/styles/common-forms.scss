@@ -372,21 +372,12 @@ $breakpoint-tablet: 1024px;
        禁止在根上设 min-width——EP 以根 clientWidth 计算列宽，撑开会致表头截断 */
     table-layout: var(--table-layout, auto);
 
-    .el-table__header-wrapper th {
-      background-color: var(--table-header-bg, var(--card-background-light));
-      font-weight: 600;
-      color: var(--text-primary);
-      padding: var(--table-header-padding, 12px 12px);
-      word-break: var(--table-header-word-break, normal);
-      border-bottom: 2px solid var(--border-color-light, #e4e7ed);
-    }
-
-    .el-table__body-wrapper td {
-      padding: var(--table-body-padding, 12px 12px);
-      color: var(--text-regular);
-      word-break: var(--table-body-word-break, normal);
-      border-bottom: 1px solid var(--border-color-lighter, #ebeef5);
-    }
+    /* G1-1（批次 4，2026-12-18）：原 .el-table__header-wrapper th / .el-table__body-wrapper td
+       两条内层规则已删——mixin 无 :deep，scoped 编译后 scope id 到不了 EP 内部元素，本就是
+       死规则（16 @include 页与 31 直渲染页交集为空，删除零视觉变化）。th/td 的 padding/
+       color/word-break/header-bg 唯一生效源 = CommonList :deep（:427-440）+ --table-* 变量
+       跨 scoped 继承（批次 9 裁决）；border 由 EP 自带 .el-table__cell 规则提供。断言见
+       tableTokens.spec.ts E-6。 */
   }
 }
 
