@@ -162,8 +162,9 @@ import HardDiskSNCard from '@/components/commoncomponents/HardDiskSNCard.vue'
 import StatusTag from '@/components/commoncomponents/StatusTag.vue'
 import type { AssetDetail } from '@/types/asset'
 import { getAssetStatusText } from '@/utils/Format'
-import { basicAssetDetailExportColumns } from './basicAssetDetailExport'
+import { filterBasicAssetDetailExportColumns } from './basicAssetDetailExport'
 import { usePermission } from '@/composables/usePermission'
+import { usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
 import { useAssetStatusChecks } from '@/composables/useAssetStatus'
 import { useAssetDetailHandoff } from '@/composables/useAssetDetailHandoff'
 import { logError } from '@/utils/logger'
@@ -196,6 +197,9 @@ const {
   storageCard,
   descriptionCard,
 } = useAssetInfoCards(assetDetail)
+
+// [BF-237 口径①] 采购单价可见性（对称后端 can_view_asset_purchase_price）——客户端导出单价列按角色过滤
+const { canViewPurchasePrice } = usePurchasePriceVisibility()
 
 // ===== 辅助函数 =====
 
@@ -344,7 +348,7 @@ const handleExportExcel = async () => {
   }
   await exportDetail(
     assetDetail.value,
-    basicAssetDetailExportColumns,
+    filterBasicAssetDetailExportColumns(canViewPurchasePrice.value),
     `资产_${assetDetail.value.asset_code}`,
     '资产详情',
   )

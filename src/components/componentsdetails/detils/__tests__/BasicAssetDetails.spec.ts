@@ -19,7 +19,7 @@ const {
   mockGetQrCodeImageUrl: vi.fn(() => 'https://example.com/qr.png'),
   mockHandoff: { seed: vi.fn(), consume: vi.fn(() => null), clear: vi.fn() },
   elMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
-  permissionState: { canOperateAsset: false },
+  permissionState: { canOperateAsset: false, isAdmin: true },
 }))
 
 vi.mock('vue-router', () => ({
@@ -50,9 +50,20 @@ vi.mock('@/utils/logger', () => ({
   logError: vi.fn(),
 }))
 
-vi.mock('@/composables/usePermission', () => ({
-  usePermission: () => ({ canOperateAsset: permissionState.canOperateAsset }),
-}))
+// [BF-237 口径①] usePermission mock：isAdmin 供 usePurchasePriceVisibility 判客户端导出单价列可见性。
+// ⚠️ isAdmin 必须返回 **computed ref**——真实 usePermission().isAdmin 是 ComputedRef
+// （usePermission.ts:48），usePurchasePriceVisibility 内 `computed(() => isAdmin.value)` 对其取
+// .value；mock 若给普通布尔，.value 为 undefined → 过滤恒触发（单价导出列永远缺席）。
+// canOperateAsset 保持普通布尔（模板 v-if 直接消费，不需 .value；既有先例同此）。
+vi.mock('@/composables/usePermission', async () => {
+  const { computed } = await import('vue')
+  return {
+    usePermission: () => ({
+      canOperateAsset: permissionState.canOperateAsset,
+      isAdmin: computed(() => permissionState.isAdmin),
+    }),
+  }
+})
 
 vi.mock('@/composables/useExcelExport', () => ({
   useExcelExport: () => ({ exportDetail: vi.fn() }),

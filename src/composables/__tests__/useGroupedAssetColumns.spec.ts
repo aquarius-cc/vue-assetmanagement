@@ -9,7 +9,20 @@
  * 组件侧（GroupedAssetTable.spec.ts）只断言整体文本渲染，无法隔离纯函数边界；
  * 本篇钉住 `>` 边界与 `??` 空值分支，防止相关变异在渲染断言下幸存。
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// [BF-237 口径①] usePermission mock：useGroupedAssetColumns 现经 usePurchasePriceVisibility
+// 读 isAdmin 判 price_display 列可见性；本 spec 直接调 composable（无 pinia/无组件挂载），
+// 不 mock 即崩（getActivePinia）。默认 true（system_admin 视角）保持单价列语义断言绿。
+// ⚠️ isAdmin 必须返回 **computed ref**——真实 usePermission().isAdmin 是 ComputedRef
+// （usePermission.ts:48），usePurchasePriceVisibility 内 `computed(() => isAdmin.value)` 对其取
+// .value；mock 若给普通布尔，.value 为 undefined → 过滤恒触发（price_display 列永远缺席）。
+const permissionState = vi.hoisted(() => ({ isAdmin: true }))
+vi.mock('@/composables/usePermission', async () => {
+  const { computed } = await import('vue')
+  return { usePermission: () => ({ isAdmin: computed(() => permissionState.isAdmin) }) }
+})
+
 import {
   useGroupedAssetColumns,
   shouldShowChildPagination,
@@ -73,7 +86,7 @@ describe('useGroupedAssetColumns · F4 composable', () => {
   describe('summaryColumns：汇总列语义标签回归', () => {
     it('数量列标注「资产数量」、金额列标注「单价」', () => {
       const { summaryColumns } = useGroupedAssetColumns()
-      const labelByProp = Object.fromEntries(summaryColumns.map((col) => [col.prop, col.label]))
+      const labelByProp = Object.fromEntries(summaryColumns.value.map((col) => [col.prop, col.label]))
       expect(labelByProp.asset_count).toBe('资产数量')
       expect(labelByProp.price_display).toBe('单价')
     })

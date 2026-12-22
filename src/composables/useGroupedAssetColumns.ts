@@ -15,9 +15,11 @@
  *   - types/list: TableColumn（列定义结构）
  *   - types/asset: AssetGroupSummary（汇总行结构）
  */
+import { computed } from 'vue'
 import type { TableColumn } from '@/types/list'
 import type { AssetGroupSummary } from '@/types/asset'
 import { PAGE_SIZE_OPTIONS } from '@/utils/pagination'
+import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
 
 /** 组内分页条可选页长（[M-23] alias 至唯一常量，消除第五处字面量散点） */
 export const CHILD_PAGE_SIZE_OPTIONS = PAGE_SIZE_OPTIONS
@@ -46,7 +48,7 @@ export const NULL_DISPLAY = '—'
  * 若数据出现组内不一致，按验收标准（07/08）降级显示 `a~b` 区间串兜底，语义仍为「单价」，
  * 格式化由后端 format_price 唯一实现（DR-1，单值/区间双态保留不删不改）。
  */
-const summaryColumns: TableColumn[] = [
+const baseSummaryColumns: TableColumn[] = [
   { prop: 'contract_code', label: '合同号', minWidth: 128, align: 'center' },
   { prop: 'asset_name', label: '名称', minWidth: 144, align: 'left' },
   { prop: 'asset_specification', label: '型号规格', minWidth: 144, align: 'left' },
@@ -82,6 +84,12 @@ export function displayContractCode(contractCode: string | null): string {
  * ```
  */
 export function useGroupedAssetColumns() {
+  // [BF-237 口径①] price_display 派生展示列按可见性过滤：非 system_admin 不渲染「单价」列。
+  // 基线数组 baseSummaryColumns 保留全部列声明（与后端过声明同构），过滤只发生在 computed 求值时。
+  const { canViewPurchasePrice } = usePurchasePriceVisibility()
+  const summaryColumns = computed<TableColumn[]>(() =>
+    filterPurchasePriceColumns(baseSummaryColumns, canViewPurchasePrice.value),
+  )
   return {
     summaryColumns,
     shouldShowChildPagination,

@@ -25,6 +25,7 @@ import { assetCurrentStatusMapping } from '@/utils/Format'
 import { useAssetSearchOptions } from '@/composables/useAssetSearchOptions'
 import { isGroupedFieldDropped } from '@/constants/assetGroupedFilters'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
+import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
 
 /** 资产列表配置入参 */
 export interface AssetListConfigOptions {
@@ -39,6 +40,9 @@ export interface AssetListConfigOptions {
 
 export function useAssetListConfig(options: AssetListConfigOptions = {}) {
   const assetStore = useAssetStore()
+  // [BF-237 口径①] 采购单价可见性判定单源（对称后端 can_view_asset_purchase_price）。
+  // spec 层统一 mock usePurchasePriceVisibility（而非各消费方分别 mock usePermission）。
+  const { canViewPurchasePrice } = usePurchasePriceVisibility()
   const {
     assetTypeOptions,
     assetTypeRecordcodeOptions,
@@ -184,7 +188,9 @@ export function useAssetListConfig(options: AssetListConfigOptions = {}) {
   }
 
   // ===== Excel 导出列配置 =====
-  const exportColumns: ColumnConfig<AssetDetail>[] = [
+  // [BF-237 口径①] 单价列按可见性过滤：非 system_admin 不渲染「单价」导出列。
+  // 基线数组保留全部列声明（与后端过声明同构），过滤只发生在 computed 求值时。
+  const _allExportColumns: ColumnConfig<AssetDetail>[] = [
     { title: '资产编码', key: 'asset_code', default: '' },
     { title: '资产名称', key: 'asset_name', default: '' },
     { title: '型号规格', key: 'asset_specification', default: '' },
@@ -215,6 +221,7 @@ export function useAssetListConfig(options: AssetListConfigOptions = {}) {
     { title: '仓库编码', key: 'storage_code', default: '' },
     { title: '资产描述', key: 'asset_description', default: '' },
   ]
+  const exportColumns = computed(() => filterPurchasePriceColumns(_allExportColumns, canViewPurchasePrice.value))
 
   return {
     searchFields,

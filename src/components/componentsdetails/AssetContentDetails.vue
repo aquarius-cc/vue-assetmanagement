@@ -155,6 +155,7 @@ import type { TableColumn } from '@/types/list'
 import type { SmartListContainerExpose } from '@/types/common'
 import { useAssetListConfig } from '@/composables/useAssetListConfig'
 import { usePermission } from '@/composables/usePermission'
+import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
 import type { AssetDetail, AssetGroupQueryParams, AssetGroupSummary } from '@/types/asset'
 import { fromGroupedFilters, toGroupedFilters } from '@/constants/assetGroupedFilters'
 import { useGroupedAssetSession, type GroupedPageSnapshot } from '@/stores/groupedAssetSession'
@@ -200,6 +201,8 @@ const { searchFields, groupedSearchFields, storeConfig, exportColumns, assetStor
  * 与路由 meta.requiredMinRole 同为纯角色层级口径（≥ asset_admin），避免菜单藏了 URL 却能进。
  */
 const { canOperateAsset } = usePermission()
+// [BF-237 口径①] 采购单价可见性（对称后端 can_view_asset_purchase_price）——详情单价列按角色过滤
+const { canViewPurchasePrice } = usePurchasePriceVisibility()
 
 /** 搜索栏字段集随模式切换：平铺 8 项 / 分组 9 项（值空间不同，见 useAssetListConfig） */
 const activeSearchFields = computed(() =>
@@ -274,7 +277,9 @@ if (props.enableGrouping) {
 }
 
 // ===== 表格列配置 =====
-const columns: TableColumn[] = [
+// [BF-237 口径①] 单价列按可见性过滤：非 system_admin 不渲染「单价」列。
+// 基线数组保留全部列声明（与后端过声明同构），过滤只发生在 computed 求值时。
+const _allColumns: TableColumn[] = [
   { type: 'index', label: '序号', width: 80, align: 'center', fixed: 'left' },
   { prop: 'recordcode', label: '唯一记录码', width: 150, align: 'center', fixed: 'left' },
   { prop: 'asset_code', label: '编码', width: 180, align: 'center', fixed: 'left' },
@@ -318,6 +323,7 @@ const columns: TableColumn[] = [
     slotName: 'physical_quantity',
   },
 ]
+const columns = computed(() => filterPurchasePriceColumns(_allColumns, canViewPurchasePrice.value))
 
 // ===== 搜索栏事件 =====
 // 【分组模式筛选映射】键集单一来源已上移至 constants/assetGroupedFilters（toGroupedFilters），
@@ -497,7 +503,7 @@ const handleExportExcel = async () => {
   if (range === 'current') {
     await exportToExcel({
       data: assetStore.list,
-      columns: exportColumns,
+      columns: exportColumns.value,
       fileName: `资产列表_当前页面_${assetStore.list.length}条.xlsx`,
       sheetName: '资产列表',
       confirmMessage: `确定要导出 ${assetStore.list.length} 条资产数据吗？`,

@@ -24,9 +24,18 @@ export const pickNum = (value: number | null | undefined, fallback: number): num
 
 /**
  * 单价字段取值：null/undefined → ''，其余 String() 化。
+ *
+ * [BF-237 双 NaN 防御] NaN → ''：消费方普遍以 `pickPrice(Number(detail.asset_purchase_price))`
+ * 调用（detailToUpdatePayload:58 与 AssetForm getAssetCreateForm:198 同源），而
+ * `Number(undefined)` / `Number('')` 均为 NaN，`String(NaN)` 落字面量 'NaN' 入更新载荷
+ * ——比空串更糟（会被当作真实修改值提交）。本函数是归一化单源（DR-1），此处防御使
+ * 两处消费方自动获益，无需各自加判。
  */
-export const pickPrice = (value: number | string | null | undefined): string =>
-  value != null ? String(value) : ''
+export const pickPrice = (value: number | string | null | undefined): string => {
+  if (value == null) return ''
+  const s = String(value)
+  return s === 'NaN' ? '' : s
+}
 
 /**
  * 从「可空关联对象」上安全取一个字符串字段。

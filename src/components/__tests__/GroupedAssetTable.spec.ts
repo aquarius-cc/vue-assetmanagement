@@ -48,6 +48,18 @@ vi.mock('element-plus', async () => {
 
 vi.mock('@/utils/logger', () => ({ logError: mockLogError }))
 
+// [BF-237 口径①] usePermission mock：useGroupedAssetColumns 现经 usePurchasePriceVisibility
+// 读 isAdmin 判 price_display 列可见性；本 spec 无 pinia，不 mock 即崩。默认 true（system_admin
+// 视角）保持既有列集/列宽预算用例绿；非授权缺席断言在 describe 内置 isAdmin=false 单独覆盖。
+// ⚠️ isAdmin 必须返回 **computed ref**——真实 usePermission().isAdmin 是 ComputedRef
+// （usePermission.ts:48），usePurchasePriceVisibility 内 `computed(() => isAdmin.value)` 对其取
+// .value；mock 若给普通布尔，.value 为 undefined → 过滤恒触发（price_display 列永远缺席）。
+const permissionState = vi.hoisted(() => ({ isAdmin: true }))
+vi.mock('@/composables/usePermission', async () => {
+  const { computed } = await import('vue')
+  return { usePermission: () => ({ isAdmin: computed(() => permissionState.isAdmin) }) }
+})
+
 import GroupedAssetTable from '../GroupedAssetTable.vue'
 import GroupedAssetChildTable from '../asset/GroupedAssetChildTable.vue'
 import type { AssetDetail, AssetGroupSummary, PaginatedResponse } from '@/types/asset'

@@ -10,6 +10,17 @@ vi.mock('@/utils/Format', () => ({
   storageMapping: { warehouse: '仓库', office: '办公区' } as Record<string, string>,
 }))
 
+// [BF-237 口径①] usePermission mock：isAdmin 供 usePurchasePriceVisibility 判「资产单价」卡片可见性。
+// 默认 true（system_admin 视角）保持既有用例绿；非授权缺席断言在 describe 内置 isAdmin=false 单独覆盖。
+// ⚠️ isAdmin 必须返回 **computed ref**——真实 usePermission().isAdmin 是 ComputedRef
+// （usePermission.ts:48），usePurchasePriceVisibility 内 `computed(() => isAdmin.value)` 对其取
+// .value；mock 若给普通布尔，.value 为 undefined → 过滤恒触发（单价卡片永远缺席）。
+const permissionState = vi.hoisted(() => ({ isAdmin: true }))
+vi.mock('@/composables/usePermission', async () => {
+  const { computed } = await import('vue')
+  return { usePermission: () => ({ isAdmin: computed(() => permissionState.isAdmin) }) }
+})
+
 import { useAssetInfoCards } from '../useAssetInfoCards'
 
 const createMockAsset = (overrides?: Partial<AssetDetail>): AssetDetail =>

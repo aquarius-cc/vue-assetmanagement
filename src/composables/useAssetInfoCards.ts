@@ -18,15 +18,35 @@ import type { AssetDetail } from '@/types/asset'
 import type { InfoCardConfig } from '@/types/info-card'
 import { formatDate, formatNumber, getStatusDisplay, contractTypeMapping } from '@/utils/Format'
 import { pickWithSnapshot } from '@/utils/personSnapshot'
+import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
 
 // 向后兼容：扩展卡片通过 re-export 保持原有 API
 export { useAssetExtendedInfoCards } from './useAssetExtendedInfoCards'
 import { useAssetExtendedInfoCards } from './useAssetExtendedInfoCards'
 
 export function useAssetInfoCards(assetDetail: Ref<AssetDetail | null>) {
+  // [BF-237 口径①] 采购单价可见性判定单源（对称后端 can_view_asset_purchase_price）。
+  // 非 system_admin 不渲染「资产单价」卡片字段——剔除而非掩码（威胁模型 §3.2/§3.3）。
+  const { canViewPurchasePrice } = usePurchasePriceVisibility()
+
   // ===== 基本信息卡片 =====
   const basicInfoCard = computed<InfoCardConfig>(() => {
     const asset = assetDetail.value
+    const priceField = {
+      label: '资产单价',
+      value: asset?.asset_purchase_price,
+      isPrice: true,
+      formatter: (v: unknown) => `¥${formatNumber(v as string | number)}`,
+    }
+    const priceRow = [
+      priceField,
+      {
+        label: '当前状态',
+        value: asset?.asset_current_status,
+        formatter: (v: unknown) => getStatusDisplay(v as string | undefined),
+      },
+      { label: '资产型号', value: asset?.asset_specification },
+    ]
     return {
       title: '基本信息',
       icon: 'Document',
@@ -36,20 +56,7 @@ export function useAssetInfoCards(assetDetail: Ref<AssetDetail | null>) {
           { label: '资产名称', value: asset?.asset_name },
           { label: '品牌', value: asset?.asset_brand },
         ],
-        [
-          {
-            label: '资产单价',
-            value: asset?.asset_purchase_price,
-            isPrice: true,
-            formatter: (v: unknown) => `¥${formatNumber(v as string | number)}`,
-          },
-          {
-            label: '当前状态',
-            value: asset?.asset_current_status,
-            formatter: (v: unknown) => getStatusDisplay(v as string | undefined),
-          },
-          { label: '资产型号', value: asset?.asset_specification },
-        ],
+        filterPurchasePriceColumns(priceRow, canViewPurchasePrice.value),
       ],
     }
   })

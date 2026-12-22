@@ -37,6 +37,7 @@ const {
   mockElMessage,
   mockRouterPush,
   mockHandoff,
+  permissionState,
 } = vi.hoisted(() => ({
   mockRemoveBatch: vi.fn(),
   mockExcelExport: vi.fn(),
@@ -57,6 +58,9 @@ const {
   mockRouterPush: vi.fn(() => Promise.resolve()),
   /** handoff 契约桩：断言 seed/clear 的 enableGrouping 门控 */
   mockHandoff: { seed: vi.fn(), consume: vi.fn(), clear: vi.fn() },
+  /** [BF-237 口径①] usePermission mock 状态：isAdmin 默认 true（system_admin 视角，单价列可见）；
+   *  canOperateAsset 默认 false（写按钮 v-if 门禁），批删用例经 grantAssetRole 置 true */
+  permissionState: { isAdmin: true, canOperateAsset: false },
 }))
 
 /** 可变 matched：子路由激活用例在挂载前替换为 length>3 */
@@ -118,6 +122,21 @@ vi.mock('@/composables/useAssetDetailHandoff', () => ({
 vi.mock('@/composables/useServerExcelExport', () => ({
   useServerExcelExport: () => ({ exportFromServer: vi.fn() }),
 }))
+
+// [BF-237 口径①] usePermission mock：isAdmin 供 usePurchasePriceVisibility 判单价列可见性。
+// ⚠️ isAdmin 必须返回 **computed ref**——真实 usePermission().isAdmin 是 ComputedRef
+// （usePermission.ts:48），usePurchasePriceVisibility 内 `computed(() => isAdmin.value)`
+// 对其取 .value；mock 若给普通布尔，.value 为 undefined → 过滤恒触发（单价列永远缺席）。
+// canOperateAsset 保持普通布尔（模板 v-if 直接消费，不需 .value；既有先例同此）。
+vi.mock('@/composables/usePermission', async () => {
+  const { computed } = await import('vue')
+  return {
+    usePermission: () => ({
+      isAdmin: computed(() => permissionState.isAdmin),
+      canOperateAsset: permissionState.canOperateAsset,
+    }),
+  }
+})
 
 /**
  * logger 部分 mock：logWarn/logError 收敛为 spy（断言 Invalid status 告警），其余导出
@@ -329,6 +348,8 @@ describe('AssetContentDetails · 分组开关与列集回归', () => {
   })
 
   it('用例16：新增单价列来自 asset_purchase_price', () => {
+    // [BF-237 口径①] permissionState.isAdmin 默认 true（system_admin 视角）——单价列可见。
+    // 非授权角色缺席断言见下方「单价列按角色过滤」用例。
     const wrapper = mountDetails()
     const labels = wrapper.findAll('.el-table-column').map((c) => c.attributes('data-label'))
     expect(labels).toContain('单价')
@@ -336,6 +357,19 @@ describe('AssetContentDetails · 分组开关与列集回归', () => {
       .findAll('.el-table-column')
       .find((c) => c.attributes('data-label') === '单价')
     expect(priceColumn!.attributes('data-prop')).toBe('asset_purchase_price')
+  })
+
+  it('【BF-237 口径①】非 system_admin 单价列缺席（详情列按角色过滤）', () => {
+    permissionState.isAdmin = false
+    try {
+      const wrapper = mountDetails()
+      const labels = wrapper.findAll('.el-table-column').map((c) => c.attributes('data-label'))
+      expect(labels).not.toContain('单价')
+      const priceColumn = wrapper.findAll('.el-table-column').find((c) => c.attributes('data-prop') === 'asset_purchase_price')
+      expect(priceColumn).toBeUndefined()
+    } finally {
+      permissionState.isAdmin = true
+    }
   })
 
   /**
@@ -655,12 +689,16 @@ describe('AssetContentDetails · 分组开关与列集回归', () => {
   })
 
   describe('M-FE-02 批删连点防护（平铺双击 + 分组双击）', () => {
-    /** 批删按钮受 canOperateAsset 门禁（v-if），置 asset_admin 角色使其渲染 */
+    /** 批删按钮受 canOperateAsset 门禁（v-if），置 asset_admin 角色使其渲染。
+     *  [BF-237] usePermission mock 现读 permissionState.canOperateAsset（不再读 pinia 角色），
+     *  故此处联动置 true；userRole 赋值保留无害（authStore 状态仍对齐角色语义）。 */
     const grantAssetRole = () => {
       const auth = useAuthStore(pinia)
       auth.userRole = 'asset_admin'
+      permissionState.canOperateAsset = true
       return () => {
         auth.userRole = ''
+        permissionState.canOperateAsset = false
       }
     }
 
@@ -785,9 +823,11 @@ describe('AssetContentDetails · 分组开关与列集回归', () => {
   })
 })
 
-/** 授予 asset_admin 角色，使平铺 CommonList 的编辑按钮渲染 */
+/** 授予 asset_admin 角色，使平铺 CommonList 的编辑按钮渲染。
+ *  [BF-237] usePermission mock 现读 permissionState.canOperateAsset，故联动置 true。 */
 function grantRoleForEdit(): void {
   useAuthStore(pinia).userRole = 'asset_admin'
+  permissionState.canOperateAsset = true
 }
 
 /** 等待 Vue 更新队列（避免各用例重复 import nextTick） */

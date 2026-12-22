@@ -14,6 +14,7 @@ import type { AssetDetail } from '@/types/asset'
 import type { ColumnConfig } from '@/utils/excelExporter'
 import { formatDate, getAssetStatusText } from '@/utils/Format'
 import { pickWithSnapshot } from '@/utils/personSnapshot'
+import { filterPurchasePriceColumns } from '@/composables/usePurchasePriceVisibility'
 
 /**
  * 资产详情导出列
@@ -111,3 +112,15 @@ export const basicAssetDetailExportColumns: ColumnConfig<AssetDetail>[] = [
   },
   { title: '资产描述', key: 'asset_description', default: '' },
 ]
+
+/**
+ * [BF-237 口径①] 按采购单价可见性过滤详情导出列（纯函数，判定值由消费方注入）。
+ *
+ * 非 system_admin 剔除「单价」列——客户端导出绕过后端 export_excel 端点，
+ * 只改后端钩子会被本路径 bypass（账本 BF-237 §五-4 导出旁路的前端侧）。
+ * 基线数组 basicAssetDetailExportColumns 声明保留全部列（与后端过声明同构），
+ * 过滤只发生在调用方求值时；剔除而非掩码（威胁模型 §3.2/§3.3）。
+ */
+export function filterBasicAssetDetailExportColumns(canView: boolean): ColumnConfig<AssetDetail>[] {
+  return filterPurchasePriceColumns(basicAssetDetailExportColumns, canView)
+}

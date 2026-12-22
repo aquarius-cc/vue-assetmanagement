@@ -42,6 +42,18 @@ vi.mock('element-plus', async () => {
 
 vi.mock('@/utils/logger', () => ({ logError: mockLogError, logWarn: mockLogWarn }))
 
+// [BF-237 口径①] usePermission mock：挂载 GroupedAssetTable 经 useGroupedAssetColumns
+// → usePurchasePriceVisibility → usePermission → Pinia，本 spec 无 pinia，不 mock 即崩。
+// 默认 true（system_admin 视角）保持 statusTag 回归断言绿。
+// ⚠️ isAdmin 必须返回 **computed ref**——真实 usePermission().isAdmin 是 ComputedRef
+// （usePermission.ts:48），usePurchasePriceVisibility 内 `computed(() => isAdmin.value)` 对其取
+// .value；mock 若给普通布尔，.value 为 undefined → 过滤恒触发。
+const permissionState = vi.hoisted(() => ({ isAdmin: true }))
+vi.mock('@/composables/usePermission', async () => {
+  const { computed } = await import('vue')
+  return { usePermission: () => ({ isAdmin: computed(() => permissionState.isAdmin) }) }
+})
+
 import GroupedAssetTable from '../GroupedAssetTable.vue'
 import StatusTag from '../commoncomponents/StatusTag.vue'
 import type { AssetDetail, AssetGroupSummary, PaginatedResponse } from '@/types/asset'

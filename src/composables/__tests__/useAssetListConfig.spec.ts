@@ -9,6 +9,7 @@ const {
   mockGetAssetTypes,
   mockGetStorages,
   mockLogError,
+  permissionState,
 } = vi.hoisted(() => ({
   mockGetList: vi.fn(),
   mockSearchAssets: vi.fn(),
@@ -17,6 +18,8 @@ const {
   mockGetAssetTypes: vi.fn(),
   mockGetStorages: vi.fn(),
   mockLogError: vi.fn(),
+  /** [BF-237 口径①] usePermission mock 状态：isAdmin 默认 true（system_admin 视角，单价列可见） */
+  permissionState: { isAdmin: true },
 }))
 
 const mockStore = {
@@ -53,6 +56,15 @@ vi.mock('@/api/storage', () => ({
 vi.mock('@/utils/logger', () => ({
   logError: mockLogError,
 }))
+
+// [BF-237 口径①] usePermission mock：isAdmin 供 usePurchasePriceVisibility 判单价列/导出列可见性。
+// ⚠️ isAdmin 必须返回 **computed ref**——真实 usePermission().isAdmin 是 ComputedRef
+// （usePermission.ts:48），usePurchasePriceVisibility 内 `computed(() => isAdmin.value)` 对其取
+// .value；mock 若给普通布尔，.value 为 undefined → 过滤恒触发（单价列/导出列永远缺席）。
+vi.mock('@/composables/usePermission', async () => {
+  const { computed } = await import('vue')
+  return { usePermission: () => ({ isAdmin: computed(() => permissionState.isAdmin) }) }
+})
 
 import { useAssetListConfig } from '../useAssetListConfig'
 
@@ -238,25 +250,37 @@ describe('useAssetListConfig', () => {
   it('exportColumns 包含 19 列且单价列带 formatter', () => {
     const { exportColumns } = useAssetListConfig()
 
-    expect(exportColumns).toHaveLength(19)
-    const priceColumn = exportColumns.find((c) => c.key === 'asset_purchase_price')
+    expect(exportColumns.value).toHaveLength(19)
+    const priceColumn = exportColumns.value.find((c) => c.key === 'asset_purchase_price')
     expect(priceColumn?.formatter?.(null)).toBe('0')
     expect(priceColumn?.formatter?.(123)).toBe('123')
     // 【A-9】分类列取 asset_type_name（AssetListSerializer 反规范输出）
-    expect(exportColumns.find((c) => c.key === 'asset_type_name')?.title).toBe('资产分类')
+    expect(exportColumns.value.find((c) => c.key === 'asset_type_name')?.title).toBe('资产分类')
+  })
+
+  it('【BF-237 口径①】非 system_admin 导出列剔除单价列（18 列）', () => {
+    permissionState.isAdmin = false
+    try {
+      const { exportColumns } = useAssetListConfig()
+      const keys = exportColumns.value.map((c) => c.key)
+      expect(keys).not.toContain('asset_purchase_price')
+      expect(exportColumns.value).toHaveLength(18)
+    } finally {
+      permissionState.isAdmin = true
+    }
   })
 
   it('【BF-081】列表导出键名对齐 AssetListSerializer：合同/仓库改平铺键，工号列改人员姓名列', () => {
     const { exportColumns } = useAssetListConfig()
-    const keys = exportColumns.map((c) => c.key)
+    const keys = exportColumns.value.map((c) => c.key)
 
     // 合同/仓库：列表行输出的是 contract_code / storage_code（无 asset_ 前缀）
-    expect(exportColumns.find((c) => c.key === 'contract_code')?.title).toBe('合同编码')
-    expect(exportColumns.find((c) => c.key === 'storage_code')?.title).toBe('仓库编码')
+    expect(exportColumns.value.find((c) => c.key === 'contract_code')?.title).toBe('合同编码')
+    expect(exportColumns.value.find((c) => c.key === 'storage_code')?.title).toBe('仓库编码')
     // 人员：列表行仅输出 *_name，无工号字段，列名随数据改为姓名
-    expect(exportColumns.find((c) => c.key === 'entry_person_name')?.title).toBe('录入人姓名')
-    expect(exportColumns.find((c) => c.key === 'applicant_name')?.title).toBe('申请人姓名')
-    expect(exportColumns.find((c) => c.key === 'manager_name')?.title).toBe('保管人姓名')
+    expect(exportColumns.value.find((c) => c.key === 'entry_person_name')?.title).toBe('录入人姓名')
+    expect(exportColumns.value.find((c) => c.key === 'applicant_name')?.title).toBe('申请人姓名')
+    expect(exportColumns.value.find((c) => c.key === 'manager_name')?.title).toBe('保管人姓名')
 
     expect(keys).not.toContain('asset_contract_code')
     expect(keys).not.toContain('asset_storage_code')
