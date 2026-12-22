@@ -19,7 +19,10 @@ import { computed } from 'vue'
 import type { TableColumn } from '@/types/list'
 import type { AssetGroupSummary } from '@/types/asset'
 import { PAGE_SIZE_OPTIONS } from '@/utils/pagination'
-import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
+import {
+  filterPurchasePriceColumns,
+  usePurchasePriceVisibility,
+} from '@/composables/usePurchasePriceVisibility'
 
 /** 组内分页条可选页长（[M-23] alias 至唯一常量，消除第五处字面量散点） */
 export const CHILD_PAGE_SIZE_OPTIONS = PAGE_SIZE_OPTIONS

@@ -365,7 +365,9 @@ describe('AssetContentDetails · 分组开关与列集回归', () => {
       const wrapper = mountDetails()
       const labels = wrapper.findAll('.el-table-column').map((c) => c.attributes('data-label'))
       expect(labels).not.toContain('单价')
-      const priceColumn = wrapper.findAll('.el-table-column').find((c) => c.attributes('data-prop') === 'asset_purchase_price')
+      const priceColumn = wrapper
+        .findAll('.el-table-column')
+        .find((c) => c.attributes('data-prop') === 'asset_purchase_price')
       expect(priceColumn).toBeUndefined()
     } finally {
       permissionState.isAdmin = true

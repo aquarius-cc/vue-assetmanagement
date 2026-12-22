@@ -155,7 +155,10 @@ import type { TableColumn } from '@/types/list'
 import type { SmartListContainerExpose } from '@/types/common'
 import { useAssetListConfig } from '@/composables/useAssetListConfig'
 import { usePermission } from '@/composables/usePermission'
-import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
+import {
+  filterPurchasePriceColumns,
+  usePurchasePriceVisibility,
+} from '@/composables/usePurchasePriceVisibility'
 import type { AssetDetail, AssetGroupQueryParams, AssetGroupSummary } from '@/types/asset'
 import { fromGroupedFilters, toGroupedFilters } from '@/constants/assetGroupedFilters'
 import { useGroupedAssetSession, type GroupedPageSnapshot } from '@/stores/groupedAssetSession'

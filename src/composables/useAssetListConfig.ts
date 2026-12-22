@@ -25,7 +25,10 @@ import { assetCurrentStatusMapping } from '@/utils/Format'
 import { useAssetSearchOptions } from '@/composables/useAssetSearchOptions'
 import { isGroupedFieldDropped } from '@/constants/assetGroupedFilters'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
-import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
+import {
+  filterPurchasePriceColumns,
+  usePurchasePriceVisibility,
+} from '@/composables/usePurchasePriceVisibility'
 
 /** 资产列表配置入参 */
 export interface AssetListConfigOptions {
@@ -221,7 +224,9 @@ export function useAssetListConfig(options: AssetListConfigOptions = {}) {
     { title: '仓库编码', key: 'storage_code', default: '' },
     { title: '资产描述', key: 'asset_description', default: '' },
   ]
-  const exportColumns = computed(() => filterPurchasePriceColumns(_allExportColumns, canViewPurchasePrice.value))
+  const exportColumns = computed(() =>
+    filterPurchasePriceColumns(_allExportColumns, canViewPurchasePrice.value),
+  )
 
   return {
     searchFields,

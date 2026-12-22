@@ -86,7 +86,9 @@ describe('useGroupedAssetColumns · F4 composable', () => {
   describe('summaryColumns：汇总列语义标签回归', () => {
     it('数量列标注「资产数量」、金额列标注「单价」', () => {
       const { summaryColumns } = useGroupedAssetColumns()
-      const labelByProp = Object.fromEntries(summaryColumns.value.map((col) => [col.prop, col.label]))
+      const labelByProp = Object.fromEntries(
+        summaryColumns.value.map((col) => [col.prop, col.label]),
+      )
       expect(labelByProp.asset_count).toBe('资产数量')
       expect(labelByProp.price_display).toBe('单价')
     })

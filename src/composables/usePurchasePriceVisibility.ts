@@ -22,7 +22,10 @@ import { usePermission } from '@/composables/usePermission'
  * 与后端 core/field_visibility.py 的 PURCHASE_PRICE_FIELDS 对称：
  * asset_purchase_price（列表/详情/导出/卡片）+ price_display（分组汇总派生展示串）。
  */
-export const PURCHASE_PRICE_FIELD_KEYS: readonly string[] = ['asset_purchase_price', 'price_display']
+export const PURCHASE_PRICE_FIELD_KEYS: readonly string[] = [
+  'asset_purchase_price',
+  'price_display',
+]
 
 /**
  * 采购单价可见性（BF-237 口径①，2026-12-21 拍板）。

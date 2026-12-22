@@ -18,7 +18,10 @@ import type { AssetDetail } from '@/types/asset'
 import type { InfoCardConfig } from '@/types/info-card'
 import { formatDate, formatNumber, getStatusDisplay, contractTypeMapping } from '@/utils/Format'
 import { pickWithSnapshot } from '@/utils/personSnapshot'
-import { filterPurchasePriceColumns, usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
+import {
+  filterPurchasePriceColumns,
+  usePurchasePriceVisibility,
+} from '@/composables/usePurchasePriceVisibility'
 
 // 向后兼容：扩展卡片通过 re-export 保持原有 API
 export { useAssetExtendedInfoCards } from './useAssetExtendedInfoCards'
