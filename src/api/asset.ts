@@ -270,7 +270,13 @@ export const assetAPI = {
     asset_type?: string
     asset_type_category?: string
     asset_storage?: string
+    /** 仓库名称（模糊匹配，ScrapableAssetsSearch「仓库」搜索框；与 asset_storage 精确编码语义不同） */
+    asset_storage_name?: string
     asset_contract?: string
+    /** 合同编码（精确匹配，ContractSelector 转 recordcode；与 asset_contract 模糊语义不同，两键并存不互斥） */
+    asset_contract_code?: string
+    /** 多状态过滤（逗号分隔字符串，如 'in_use,recycled_pending,broken,lost'；非法值被后端丢弃，全非法时返回空集） */
+    asset_current_status__in?: string
     page?: number
     page_size?: number
   }): Promise<AssetListResponse> => {
