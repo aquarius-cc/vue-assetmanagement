@@ -15,7 +15,6 @@ function makeContractRow(overrides: Record<string, unknown> = {}): ContractExcel
     contract_amount: 100000,
     contract_start_date: '2025-01-15',
     contract_type: 'tender_procurement',
-    contract_warranty_period: 3,
     initial_check_date: '2025-02-01',
     final_check_date: '2025-06-30',
     contract_status: 'purchasing',
@@ -112,22 +111,6 @@ describe('contractImportConfig 基础配置', () => {
       const result = contractImportConfig.validateItem(makeContractRow({ contract_type: 'bogus' }))
       expect(result.valid).toBe(false)
       expect(result.errors.contract_type).toContain('合同类型无效')
-    })
-
-    it('保修期非数字时失败', () => {
-      const result = contractImportConfig.validateItem(
-        makeContractRow({ contract_warranty_period: 'abc' }),
-      )
-      expect(result.valid).toBe(false)
-      expect(result.errors.contract_warranty_period).toBe('保修期必须是有效数字且不小于0')
-    })
-
-    it('保修期为负数时失败', () => {
-      const result = contractImportConfig.validateItem(
-        makeContractRow({ contract_warranty_period: -1 }),
-      )
-      expect(result.valid).toBe(false)
-      expect(result.errors.contract_warranty_period).toBe('保修期必须是有效数字且不小于0')
     })
 
     it('合同状态为空时失败', () => {
@@ -244,7 +227,11 @@ describe('contractImportConfig 基础配置', () => {
       expect(data.contract_type).toBe('service')
       expect(data.contract_status).toBe('purchasing')
       expect(data.contract_amount).toBe(100000)
-      expect(data.contract_warranty_period).toBe(3)
+      // 审查发现 3-2 防回归:提交体不得再含已废弃的保修期字段
+      expect(data).not.toHaveProperty('contract_warranty_period')
+      expect(data).toHaveProperty('settlemented_price')
+      expect(data).toHaveProperty('initial_check_date')
+      expect(data).toHaveProperty('final_check_date')
     })
 
     it('日期字段全值时字符串被 trim', () => {
@@ -271,12 +258,20 @@ describe('contractImportConfig 基础配置', () => {
       expect(data.final_check_date).toBeNull()
     })
 
-    it('日期字段为空字符串时原样输出', () => {
+    it('日期字段为空字符串时归一为 null', () => {
       const data = contractImportConfig.transformToApiData(
         makeContractRow({ initial_check_date: '', final_check_date: '' }),
       )
-      expect(data.initial_check_date).toBe('')
-      expect(data.final_check_date).toBe('')
+      expect(data.initial_check_date).toBeNull()
+      expect(data.final_check_date).toBeNull()
+    })
+
+    it('日期字段为纯空格时归一为 null', () => {
+      const data = contractImportConfig.transformToApiData(
+        makeContractRow({ initial_check_date: ' ', final_check_date: '   ' }),
+      )
+      expect(data.initial_check_date).toBeNull()
+      expect(data.final_check_date).toBeNull()
     })
 
     it('合同状态为空时返回 null', () => {
@@ -308,7 +303,7 @@ describe('contractImportConfig 基础配置', () => {
 
 describe('contractImportConfig 静态导出', () => {
   it('contractHeaderExamples 定义完整', () => {
-    expect(contractHeaderExamples).toHaveLength(12)
+    expect(contractHeaderExamples).toHaveLength(11)
     expect(contractHeaderExamples[0]).toMatchObject({
       headerName: '合同编码',
       field: 'contract_code',

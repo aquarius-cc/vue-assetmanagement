@@ -118,8 +118,6 @@ export interface ContractCreateForm {
   contract_start_date: string | null
   /** 合同类型 (可选) */
   contract_type?: ContractType | string | null
-  /** 保修期(年) (可选) */
-  contract_warranty_period?: number | null
   /** 初验日期 (可选) */
   initial_check_date?: string | null
   /** 终验日期 (可选) */
@@ -276,8 +274,6 @@ export interface ExcelContractData {
   签订日期: string
   /** 合同类型 */
   合同类型: string
-  /** 保修期 */
-  保修期: number | string
   /** 初验日期 */
   初验日期: string | null
   /** 终验日期 */
@@ -310,8 +306,6 @@ export interface ValidatedContractData {
   contract_start_date: string | null
   /** 合同类型 */
   contract_type: string
-  /** 保修期 */
-  contract_warranty_period: number
   /** 初验日期 */
   initial_check_date: string | null
   /** 终验日期 */

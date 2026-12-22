@@ -46,7 +46,6 @@ export interface ContractExcelRow {
   contract_amount: number | string
   contract_start_date: string
   contract_type: string
-  contract_warranty_period: number | string
   initial_check_date?: string
   final_check_date?: string
   contract_status: string

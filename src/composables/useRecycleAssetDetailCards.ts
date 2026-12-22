@@ -111,17 +111,12 @@ export function useRecycleAssetDetailCards(data: Ref<RecycleAssetDetailCardData>
     { label: '合同供应商', value: c?.supplier_name, defaultValue: 'N/A' },
   ]
 
-  /** 合同信息卡片右列字段（签订日期/保修期/初验日期/终验日期） */
+  /** 合同信息卡片右列字段（签订日期/初验日期/终验日期） */
   const buildContractRightColumn = (c: ContractBrief | null | undefined) => [
     {
       label: '签订日期',
       value: c?.contract_start_date,
       formatter: (v: unknown) => formatDate(v as string) ?? '',
-    },
-    {
-      label: '保修期',
-      value: c?.contract_warranty_period,
-      formatter: (v: unknown) => (v !== null && v !== undefined ? `${v} 年` : ''),
     },
     {
       label: '初验日期',
@@ -138,9 +133,9 @@ export function useRecycleAssetDetailCards(data: Ref<RecycleAssetDetailCardData>
   /**
    * 合同信息卡片配置
    *
-   *    * 包含 8 个字段，双列网格布局）
+   *    * 包含 7 个字段，双列网格布局）
    * - 左列：合同编码、合同名称、合同金额、合同供应商
-   * - 右列：签订日期、保修期、初验日期、终验日期
+   * - 右列：签订日期、初验日期、终验日期
    * 数据来源：通过 assetAPI.getContractByAssetCode 直接获取的 Contract 对象
    */
   const contractInfoConfig = computed<InfoCardConfig>(() => {

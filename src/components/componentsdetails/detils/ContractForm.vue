@@ -94,19 +94,6 @@
             </el-form-item>
           </el-col>
 
-          <!-- 质保期（年）-->
-          <el-col :xs="24" :sm="24" :md="12">
-            <el-form-item label="质保期（年）" prop="contract_warranty_period">
-              <el-input-number
-                v-model="contractForm.contract_warranty_period"
-                :min="0"
-                placeholder="请输入质保期"
-                style="width: 100%"
-                :readonly="isEdit"
-              />
-            </el-form-item>
-          </el-col>
-
           <!-- 合同签订日期 -->
           <el-col :xs="24" :sm="24" :md="12">
             <el-form-item label="合同签订日期" prop="contract_start_date">
@@ -253,7 +240,6 @@ interface ContractFormData extends ContractCreateForm {
   contract_start_date: string | null
   supplier_name: string
   contract_type: string
-  contract_warranty_period: number
   settlemented_price: number
   initial_check_date: string | null
   final_check_date: string | null
@@ -270,7 +256,6 @@ const initFormData = (): ContractFormData => ({
   contract_start_date: null,
   supplier_name: '',
   contract_type: '',
-  contract_warranty_period: 3,
   settlemented_price: 0,
   initial_check_date: null,
   final_check_date: null,
@@ -316,10 +301,7 @@ const rules = {
   supplier_name: [{ required: true, message: '请输入供应商', trigger: 'blur' }],
   contract_start_date: [{ required: true, message: '请选择合同签订日期', trigger: 'change' }],
   contract_status: [{ required: true, message: '请选择合同结算状态', trigger: 'change' }],
-  contract_warranty_period: [
-    { required: true, message: '请输入质保期', trigger: 'blur' },
-    { type: 'number', min: 0, message: '质保期必须大于等于0', trigger: 'blur' },
-  ],
+
   contract_type: [{ required: true, message: '请选择合同类型', trigger: 'change' }],
   settlemented_price: [
     { required: true, message: '请输入结算金额', trigger: 'blur' },
@@ -365,7 +347,6 @@ const loadContractDetail = async (code: string) => {
     Object.assign(contractForm, {
       ...targetContract,
       contract_amount: toNumber(targetContract.contract_amount),
-      contract_warranty_period: toNumber(targetContract.contract_warranty_period, 3),
       settlemented_price: toNumber(targetContract.settlemented_price),
       amount_paid: toNumber(targetContract.amount_paid),
       contract_start_date: safeFormatDate(targetContract.contract_start_date),
@@ -413,7 +394,6 @@ const buildSubmitData = (): ContractCreateForm & { recordcode?: string } => {
     contract_start_date: safeFormatDate(contractForm.contract_start_date) || '',
     supplier_name: contractForm.supplier_name,
     contract_type: contractForm.contract_type,
-    contract_warranty_period: Number(contractForm.contract_warranty_period),
     settlemented_price: Number(contractForm.settlemented_price),
     initial_check_date: safeFormatDate(contractForm.initial_check_date),
     final_check_date: safeFormatDate(contractForm.final_check_date),

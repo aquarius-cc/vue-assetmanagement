@@ -30,6 +30,7 @@ const storeMock = vi.hoisted(() => ({
   loading: false,
   update: vi.fn(),
   create: vi.fn(),
+  setRefreshFlag: vi.fn(),
 }))
 
 vi.mock('@/stores/contractStore', () => ({
@@ -186,6 +187,41 @@ describe('ContractForm 状态出边下拉(P3-04)', () => {
     expect(optionValues(wrapper)).toHaveLength(8)
     // 新建态可用:disabled fallthrough 为 "false"
     expect(statusSelect(wrapper).attributes('disabled')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('新建态提交:提交体不含已废弃的 contract_warranty_period(审查发现 3-2 防回归)', async () => {
+    // 审查发现 3-2:contract_warranty_period 已从合同域全链路移除,
+    // 提交体若再出现该键即回潮。store.create 的入参是防回潮断言的唯一观测点。
+    const wrapper = mount(ContractForm, {
+      global: {
+        stubs: {
+          'el-select': ElSelectStub,
+          // validate(cb) 同步放行,使 submitForm 走成功路径;resetFields 供重置按钮
+          'el-form': {
+            template: '<form><slot /></form>',
+            methods: { validate: (cb: (v: boolean) => void) => cb(true), resetFields: () => {} },
+          },
+          // 可触发 click 的按钮 stub:真实组件仅依赖 @click 绑定
+          'el-button': { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+        },
+      },
+    })
+    await flushPromises()
+
+    const submitBtn = wrapper.findAll('button').find((b) => b.text().includes('提交'))
+    expect(submitBtn).toBeDefined()
+    await submitBtn!.trigger('click')
+    await flushPromises()
+
+    expect(storeMock.create).toHaveBeenCalledTimes(1)
+    const payload = storeMock.create.mock.calls[0][0] as Record<string, unknown>
+    expect(payload).not.toHaveProperty('contract_warranty_period')
+    expect(payload).toMatchObject({
+      settlemented_price: 0,
+      initial_check_date: null,
+      final_check_date: null,
+    })
     wrapper.unmount()
   })
 })

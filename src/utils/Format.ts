@@ -240,10 +240,6 @@ const contractiInfoFormate = (
     final_check_date: formatDate(rawData.final_check_date),
     // 数字字段处理（兼容 undefined/null，避免 Number(undefined) 转为 NaN）
     contract_amount: rawData.contract_amount != null ? Number(rawData.contract_amount) : undefined,
-    contract_warranty_period:
-      rawData.contract_warranty_period != null
-        ? Number(rawData.contract_warranty_period)
-        : undefined,
     settlemented_price:
       rawData.settlemented_price != null ? Number(rawData.settlemented_price) : null,
     amount_paid: rawData.amount_paid != null ? Number(rawData.amount_paid) : 0,

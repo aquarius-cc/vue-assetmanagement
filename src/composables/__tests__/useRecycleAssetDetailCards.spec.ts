@@ -40,7 +40,6 @@ const createMockDetail = (overrides?: Partial<RecycleAssetExtended>): RecycleAss
         contract_amount: 5000,
         supplier_name: '供应商A',
         contract_start_date: '2024-01-10',
-        contract_warranty_period: 3,
         initial_check_date: '2024-02-01',
         final_check_date: '2024-03-01',
       } as Contract,
@@ -176,17 +175,6 @@ describe('useRecycleAssetDetailCards', () => {
       expect(leftCol).toContainEqual(
         expect.objectContaining({ label: '合同供应商', value: '供应商A' }),
       )
-    })
-
-    it('formats warranty period with year suffix', () => {
-      const data = ref(createFullData())
-      const { contractInfoConfig } = useRecycleAssetDetailCards(data)
-
-      const rightCol = contractInfoConfig.value.fields[1]
-      const warrantyField = rightCol.find((f) => f.label === '保修期')
-      expect(warrantyField?.formatter?.(3)).toBe('3 年')
-      expect(warrantyField?.formatter?.(null)).toBe('')
-      expect(warrantyField?.formatter?.(undefined)).toBe('')
     })
 
     it('formats dates using formatDate', () => {

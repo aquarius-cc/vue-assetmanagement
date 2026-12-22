@@ -46,10 +46,6 @@
               ><span class="info-value">{{ contractDetails.supplier_name || 'N/A' }}</span>
             </div>
             <div class="info-item">
-              <span class="info-label">质保年限：</span>
-              <span class="info-value">{{ contractDetails.contract_warranty_period ?? '-' }}</span>
-            </div>
-            <div class="info-item">
               <span class="info-label">合同金额：</span>
               <span class="info-value price"
                 >¥{{ formatNumber(contractDetails.contract_amount) }}</span
@@ -167,7 +163,6 @@ const exportColumns: ColumnConfig<Contract>[] = [
     default: '',
     formatter: (v) => formatDate(v as string) || '',
   },
-  { title: '保修期(年)', key: 'contract_warranty_period', default: '0' },
   {
     title: '初验日期',
     key: 'initial_check_date',

@@ -293,7 +293,6 @@ const exportColumns: ColumnConfig<Contract>[] = [
   },
   { title: '供应商', key: 'supplier_name', default: '' },
   { title: '签订日期', key: 'contract_start_date', default: '' },
-  { title: '保修期', key: 'contract_warranty_period', default: '' },
   {
     title: '合同状态',
     key: 'contract_status',

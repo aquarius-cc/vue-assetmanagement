@@ -148,7 +148,6 @@ describe('Format', () => {
         contract_code: 'C001',
         contract_name: 'Test',
         contract_amount: '5000',
-        contract_warranty_period: '3',
         settlemented_price: '1000',
         amount_paid: '2000',
         contract_type: ' purchase ',
@@ -158,7 +157,6 @@ describe('Format', () => {
       const result = contractiInfoFormate(input)
       expect(result.contract_code).toBe('C001')
       expect(result.contract_amount).toBe(5000)
-      expect(result.contract_warranty_period).toBe(3)
       expect(result.settlemented_price).toBe(1000)
       expect(result.amount_paid).toBe(2000)
       expect(result.contract_type).toBe('purchase')
@@ -169,7 +167,6 @@ describe('Format', () => {
     it('handles null number fields with defaults', () => {
       const input = {
         contract_amount: null,
-        contract_warranty_period: null,
         settlemented_price: null,
         amount_paid: null,
         contract_type: null,
@@ -177,7 +174,6 @@ describe('Format', () => {
       }
       const result = contractiInfoFormate(input)
       expect(result.contract_amount).toBeUndefined()
-      expect(result.contract_warranty_period).toBeUndefined()
       expect(result.settlemented_price).toBeNull()
       expect(result.amount_paid).toBe(0)
       expect(result.contract_type).toBeUndefined()

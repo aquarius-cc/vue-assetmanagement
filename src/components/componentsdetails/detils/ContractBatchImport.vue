@@ -97,7 +97,7 @@
         :example-rows="exampleRows"
         :example-columns="exampleColumns"
         :notices="[
-          '合同编码、合同名称、供应商、合同价格、签订日期、合同类型、保修期、合同状态为必填项',
+          '合同编码、合同名称、供应商、合同价格、签订日期、合同类型、合同状态为必填项',
           '合同类型可选值：tender_procurement / service / information_construction / direct_procurement',
           '合同状态可选值：purchasing / purchase_finished / receive_check / initial_check / project_settlement / settlement_done / final_check / project_finished',
           '日期格式统一为YYYY-MM-DD，签订日期不可为空，初验/终验日期可为空',
@@ -202,7 +202,6 @@ const handleExportTemplate = async () => {
     合同金额: '100000',
     签订日期: '2025-01-15',
     合同类型: 'tender_procurement',
-    保修期: '3',
     初验日期: '2025-02-01',
     终验日期: '2025-06-30',
     合同状态: 'purchasing',

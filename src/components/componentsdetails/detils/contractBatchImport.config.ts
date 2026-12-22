@@ -46,7 +46,6 @@ export const contractImportConfig: BatchImportConfig<ContractExcelRow, ContractC
     合同金额: 'contract_amount',
     签订日期: 'contract_start_date',
     合同类型: 'contract_type',
-    保修期: 'contract_warranty_period',
     初验日期: 'initial_check_date',
     终验日期: 'final_check_date',
     合同状态: 'contract_status',
@@ -62,7 +61,6 @@ export const contractImportConfig: BatchImportConfig<ContractExcelRow, ContractC
     'contract_amount',
     'contract_start_date',
     'contract_type',
-    'contract_warranty_period',
     'contract_status',
   ],
 
@@ -93,13 +91,6 @@ export const contractImportConfig: BatchImportConfig<ContractExcelRow, ContractC
       '合同类型不能为空',
       CONTRACT_TYPES,
       '合同类型无效，可选：tender_procurement / service / information_construction / direct_procurement',
-      errors,
-    )
-    requireNumber(
-      item.contract_warranty_period,
-      'contract_warranty_period',
-      '保修期必须是有效数字且不小于0',
-      true,
       errors,
     )
     requireEnum(
@@ -139,16 +130,15 @@ export const contractImportConfig: BatchImportConfig<ContractExcelRow, ContractC
         ? row.contract_start_date.trim()
         : String(row.contract_start_date),
     contract_type: row.contract_type.trim(),
-    contract_warranty_period: Number(row.contract_warranty_period),
     initial_check_date:
       typeof row.initial_check_date === 'string'
-        ? row.initial_check_date.trim()
+        ? row.initial_check_date.trim() || null
         : row.initial_check_date
           ? String(row.initial_check_date)
           : null,
     final_check_date:
       typeof row.final_check_date === 'string'
-        ? row.final_check_date.trim()
+        ? row.final_check_date.trim() || null
         : row.final_check_date
           ? String(row.final_check_date)
           : null,
@@ -207,13 +197,6 @@ export const contractHeaderExamples: HeaderExample[] = [
     remark: 'tender_procurement/service/information_construction/direct_procurement',
   },
   {
-    headerName: '保修期',
-    field: 'contract_warranty_period',
-    required: true,
-    example: '3',
-    remark: '年，数字',
-  },
-  {
     headerName: '初验日期',
     field: 'initial_check_date',
     required: false,
@@ -264,7 +247,6 @@ export const contractExampleRows = [
     contract_amount: 100000,
     contract_start_date: '2025-01-15',
     contract_type: 'tender_procurement',
-    contract_warranty_period: 3,
     initial_check_date: '2025-02-01',
     final_check_date: '2025-06-30',
     contract_status: 'purchasing',
@@ -278,7 +260,6 @@ export const contractExampleRows = [
     contract_amount: 50000,
     contract_start_date: '2025-02-10',
     contract_type: 'service',
-    contract_warranty_period: 1,
     initial_check_date: '',
     final_check_date: '2025-12-31',
     contract_status: 'settlement_done',
