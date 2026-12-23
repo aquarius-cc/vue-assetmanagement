@@ -1,15 +1,31 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { submitBatch, extractErrorMessage } from '../SubmitBatch'
 import { isApiError } from '@/utils/errorHandler'
 
-// Mock 守卫唯一入口（errorHandler 为 isApiError 单一实现）
-vi.mock('@/utils/errorHandler', () => ({
-  isApiError: vi.fn((error: unknown): error is any => {
-    return error !== null && typeof error === 'object' && 'isAxiosError' in error
-  }),
-}))
+// [批次5/1-5] mock 改 async importActual 展开真实模块——SubmitBatch 新增 formatFieldErrors
+// 导入后，全量替换 mock 会使 formatFieldErrors 为 undefined；展开后仅覆写 isApiError 守卫。
+vi.mock('@/utils/errorHandler', async () => {
+  const actual =
+    await vi.importActual<typeof import('@/utils/errorHandler')>('@/utils/errorHandler')
+  return {
+    ...actual,
+    isApiError: vi.fn((error: unknown): error is any => {
+      return error !== null && typeof error === 'object' && 'isAxiosError' in error
+    }),
+  }
+})
 
 describe('SubmitBatch', () => {
+  // [批次5/1-5] importActual 展开后 isApiError 为 vi.fn，须逐用例重置防 mockReturnValue 跨用例泄漏
+  // （原全量 mock 的 isApiError 是纯函数无状态，掩盖了缺失重置；extractErrorMessage 块设 true 后
+  // 泄漏到 submitBatch 块会使普通 Error 误入 AxiosError 兜底分支）
+  beforeEach(() => {
+    ;(isApiError as any).mockReset()
+    ;(isApiError as any).mockImplementation((error: unknown): error is any => {
+      return error !== null && typeof error === 'object' && 'isAxiosError' in error
+    })
+  })
+
   describe('extractErrorMessage', () => {
     it('should extract detail from Axios error', () => {
       const axiosError = {
@@ -94,6 +110,34 @@ describe('SubmitBatch', () => {
       expect(extractErrorMessage(null)).toBe('未知错误')
       expect(extractErrorMessage(undefined)).toBe('未知错误')
       expect(extractErrorMessage(123)).toBe('未知错误')
+    })
+
+    // [批次5/1-5] CT-4 红灯用例：信封字段错误（旧逻辑直接返回泛化文案「参数验证失败」）
+    it('should extract field errors from envelope data (code + data)', () => {
+      const axiosError = {
+        isAxiosError: true,
+        response: {
+          status: 400,
+          data: { code: 400, message: '参数验证失败', data: { name: ['必填'] } },
+        },
+      }
+      ;(isApiError as any).mockReturnValue(true)
+      expect(extractErrorMessage(axiosError)).toBe('name: 必填')
+    })
+
+    // [批次5/1-5] 回归屏障：裸泛化 message 不被当作字段格式化（改动前后都应通过）
+    it('should return bare generic message without field prefix', () => {
+      const axiosError = {
+        isAxiosError: true,
+        response: {
+          status: 400,
+          data: { message: '参数验证失败' },
+        },
+      }
+      ;(isApiError as any).mockReturnValue(true)
+      const result = extractErrorMessage(axiosError)
+      expect(result).toBe('参数验证失败')
+      expect(result).not.toMatch(/^message:/)
     })
   })
 

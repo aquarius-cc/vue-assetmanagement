@@ -107,6 +107,23 @@ describe('authAPI', () => {
         '登录失败，请稍后重试',
       )
     })
+
+    // [批次5/1-5] 登录信封字段错误红灯：旧逻辑只读 response.data.message，丢失 data 内字段错误
+    it('rejects with field errors from login envelope data', async () => {
+      mockRequest.post.mockRejectedValueOnce(
+        makeAxiosError({
+          status: 400,
+          data: {
+            code: 400,
+            message: '参数验证失败',
+            data: { auth_username: ['用户名不能为空'] },
+          },
+        }),
+      )
+      await expect(authAPI.login({ auth_username: '', password: 'x' })).rejects.toThrow(
+        'auth_username: 用户名不能为空',
+      )
+    })
   })
 
   describe('logout', () => {

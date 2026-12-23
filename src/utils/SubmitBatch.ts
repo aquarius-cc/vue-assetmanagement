@@ -14,7 +14,7 @@
  *   - axios (type AxiosError)
  */
 
-import { isApiError } from '@/utils/errorHandler'
+import { formatFieldErrors, isApiError } from '@/utils/errorHandler'
 import type { AxiosError } from 'axios'
 import { logError } from '@/utils/logger'
 import { settleWithConcurrency } from '@/utils/concurrency'
@@ -45,27 +45,14 @@ export interface SubmitBatchOptions<T> {
 
 /**
  * 从错误对象中提取可读的错误信息
- * 优先级：Axios response.data.detail > response.data 字段错误 > error.message > 兜底
+ * [批次5/1-5] 字段错误格式化收敛至 errorHandler.formatFieldErrors 单源（DR-4）。
+ * 优先级：detail > 非泛化 message > 信封 data 字段错误 > 裸字段错误 > HTTP 状态兜底
  */
-// [P1-4] 下列 3 个内部助手为 extractErrorMessage 原逻辑原样下沉，未改任何判断/返回。
 
 /** DRF 常见格式：{ detail: "..." } 或 { detail: ["...", "..."] } */
 const formatDetailField = (detail: unknown): string | null => {
   if (detail == null) return null
   return Array.isArray(detail) ? detail.map(String).join('；') : String(detail)
-}
-
-/** 单个字段的错误消息列表格式化：数组直接用，标量转字符串数组 */
-const formatFieldMessages = (messages: unknown): string[] =>
-  Array.isArray(messages) ? messages : [String(messages)]
-
-/** DRF 字段级错误：{ field_name: ["错误1", "错误2"] } → `field: msg1, msg2；...` */
-const formatAllFieldErrors = (data: Record<string, unknown>): string | null => {
-  const fieldErrors = Object.entries(data)
-    .filter(([, v]) => v != null)
-    .map(([field, messages]) => `${field}: ${formatFieldMessages(messages).join(', ')}`)
-    .join('；')
-  return fieldErrors || null
 }
 
 /** 从 Axios 错误体提取 detail 或 message（命中返回字符串，否则 null） */
@@ -80,15 +67,24 @@ const extractDetailOrMessage = (data: Record<string, unknown>): string | null =>
   return null
 }
 
-/** Axios 错误体提取：detail > message > 全字段拼接 > HTTP 状态码兜底 */
+/** [批次5/1-5] 泛化文案集合：命中时不当作最终消息，继续尝试字段错误提取 */
+const GENERIC_MESSAGES = new Set(['参数验证失败'])
+
+/** Axios 错误体提取：detail > 非泛化 message > 信封/裸字段错误（formatFieldErrors 单源）> HTTP 状态兜底 */
 const extractAxiosErrorMessage = (error: AxiosError): string => {
-  const data = error.response?.data
-  if (data && typeof data === 'object') {
-    const record = data as Record<string, unknown>
-    const direct = extractDetailOrMessage(record)
-    if (direct !== null) return direct
-    const fieldErrors = formatAllFieldErrors(record)
+  const payload = error.response?.data
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const record = payload as Record<string, unknown>
+    const topMsg = extractDetailOrMessage(record)
+    if (topMsg !== null && !GENERIC_MESSAGES.has(topMsg)) return topMsg
+    const isEnvelope = typeof record.code === 'number' && 'data' in record
+    const fieldErrors = isEnvelope
+      ? formatFieldErrors(record.data)
+      : topMsg === null
+        ? formatFieldErrors(record)
+        : null
     if (fieldErrors !== null) return fieldErrors
+    if (topMsg !== null) return topMsg
   }
   return `请求失败 (${error.response?.status ?? '未知状态'})`
 }

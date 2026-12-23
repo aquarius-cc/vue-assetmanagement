@@ -18,6 +18,7 @@ import {
   getAxiosStatus,
   getAxiosResponseData,
   extractFieldError,
+  formatFieldErrors,
 } from '@/utils/errorHandler'
 import type {
   LoginRequest,
@@ -27,6 +28,38 @@ import type {
   ChangePasswordRequest,
   PasswordChangeResult,
 } from '@/types/authuser'
+
+/** [批次5/1-5] 从 Axios 错误提取响应体对象（非对象/数组返回 null） */
+const resolveLoginPayload = (error: unknown): Record<string, unknown> | null => {
+  const raw =
+    getAxiosResponseData(error) ??
+    (error as { response?: { data?: unknown } })?.response?.data ??
+    null
+  return raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as Record<string, unknown>)
+    : null
+}
+
+/** [批次5/1-5] 登录错误消息提取：非泛化 message > 信封/裸字段错误 > error.message > 兜底 */
+const extractLoginErrorMessage = (
+  error: unknown,
+  payload: Record<string, unknown> | null,
+): string => {
+  const isEnvelope = payload !== null && typeof payload.code === 'number' && 'data' in payload
+  const fieldErrors = isEnvelope
+    ? formatFieldErrors(payload.data)
+    : payload !== null && !('message' in payload)
+      ? formatFieldErrors(payload)
+      : null
+  const topMsg = typeof payload?.message === 'string' ? payload.message : ''
+  return (
+    (topMsg && topMsg !== '参数验证失败' ? topMsg : null) ||
+    fieldErrors ||
+    topMsg ||
+    (error instanceof Error ? error.message : '') ||
+    '登录失败，请稍后重试'
+  )
+}
 
 /**
  * 认证模块 API
@@ -62,13 +95,9 @@ export const authAPI = {
       throw new Error(errorMsg)
     } catch (error: unknown) {
       logError('api/auth', '登录失败', error)
-      // 提取后端返回的错误信息，包装为 Error 抛出
-      // 确保调用方（authStore.login）能通过 error.message 获取准确提示
-      // 注意：业务失败时抛出的 Error 无 .response，需保留其原始 message
-      const backendMsg = (error as { response?: { data?: { message?: string } } })?.response?.data
-        ?.message
-      const errMsg = backendMsg || (error instanceof Error ? error.message : '')
-      throw new Error(errMsg || '登录失败，请稍后重试')
+      // [批次5/1-5] 错误消息提取收敛至 errorHandler.formatFieldErrors 单源（DR-4）。
+      // 分支逻辑拆至模块级纯 helper（resolveLoginPayload / extractLoginErrorMessage）消重圈复杂度。
+      throw new Error(extractLoginErrorMessage(error, resolveLoginPayload(error)))
     }
   },
 
