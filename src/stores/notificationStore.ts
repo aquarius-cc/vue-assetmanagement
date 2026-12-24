@@ -21,6 +21,7 @@ import type {
 } from '@/types/notification'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
 import { logError } from '@/utils/logger'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 /**
  * fetchNotifications 写回载荷（ADR-002）：
@@ -59,7 +60,7 @@ export const useNotificationStore = defineStore('notification', () => {
   })
 
   // [M-32] 请求序号：仅最新请求的响应写入状态（范式同 auditLogStore loadDataSeq）
-  let listRequestSeq = 0
+  const listRequestSeq = createRequestSequence()
 
   /**
    * 获取通知列表（支持分页与筛选参数）
@@ -72,13 +73,13 @@ export const useNotificationStore = defineStore('notification', () => {
   async function fetchNotifications(
     params?: NotificationFilterParams,
   ): Promise<NotificationFetchPayload> {
-    const seq = ++listRequestSeq
+    const seq = listRequestSeq.next()
     loading.value = true
     try {
       const data = (await notificationAPI.getNotifications(params)) as unknown as
         | NotificationItem[]
         | NotificationPaginatedData
-      if (seq !== listRequestSeq) return null
+      if (!listRequestSeq.isCurrent(seq)) return null
       if (Array.isArray(data)) {
         notifications.value = data
         pagination.total = data.length
@@ -88,10 +89,10 @@ export const useNotificationStore = defineStore('notification', () => {
       }
       return { results: notifications.value, count: pagination.total }
     } catch (err) {
-      if (seq !== listRequestSeq) return null // 过期错误吞掉，供 List skipWrite
+      if (!listRequestSeq.isCurrent(seq)) return null // 过期错误吞掉，供 List skipWrite
       throw err // 当前错误外抛；不写 fetchError、不 toast、不 log
     } finally {
-      if (seq === listRequestSeq) loading.value = false
+      if (listRequestSeq.isCurrent(seq)) loading.value = false
     }
   }
 

@@ -38,6 +38,7 @@ import type {
 } from './entityStoreTypes'
 import { logError, logWarn } from '@/utils/logger'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 /** 列表请求参数兜底（M-20，替代 19 处 store 内联 `{ page: 1, page_size: N }` 字面量，DR-1）：
  *  仅在调用方完全未传参时生效；传入参数（含空对象）原样返回 */
@@ -111,7 +112,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
 
     // [I-8] getList 请求序号：仅最新请求的响应写入状态，丢弃慢响应防止覆盖新数据
     // 范式来源：stores/dashboard.ts trendRequestId（[M-10] 竞态保护同款）
-    let listRequestSeq = 0
+    const listRequestSeq = createRequestSequence()
 
     // ✅ 确保 pagination 正确初始化为 Ref<P>
     const pagination = ref<PaginationState>({
@@ -228,13 +229,13 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
           // ✅ 步骤2：调用 API（[I-8] seq 竞态守卫，范式同 dashboard.ts trendRequestId）
           // BF-138 #2：silent 豁免 seq——silent 不回写任何状态（effectiveSync 恒 false），
           // 守卫对其零收益，且共享序会与 list 通道互作废（跨通道作废 → 调用方 ?? [] 假空）
-          const seq = options?.silent ? null : ++listRequestSeq
+          const seq = options?.silent ? null : listRequestSeq.next()
           const response = await getListApi(normalizedParams as Q)
 
           // [I-8] 过期响应：被更新请求取代，跳过页码校验与状态写回，防止慢响应覆盖新数据
           // M-16：返回 undefined（非 []），视图判空后保留现有数据，避免快速连点时被误当权威空镜像
           // BF-138 #2：undefined 语义收敛至 list 通道（silent 的 seq 恒 null，永不被作废）
-          if (seq !== null && seq !== listRequestSeq) return undefined
+          if (seq !== null && !listRequestSeq.isCurrent(seq)) return undefined
 
           // M-05：silent 时两处写入路径（超界兜底 + 分页同步）均跳过
           const effectiveSync = autoSync && !options?.silent
@@ -379,7 +380,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
           // M-21：同步递增 total，保持分页计数与列表一致
           pagination.value.total += items.length
           // M-RC-18：作废在途旧 getList，防写后旧响应回滚（在状态写入完成之后 bump）
-          listRequestSeq++
+          listRequestSeq.invalidate()
         }
         // ✅ 只有未禁用时才显示消息
         if (!config.disableAutoMessage) {
@@ -400,7 +401,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
         if (autoSync) {
           entityState.value.entities[idStr] = updatedItem
           // M-RC-18：作废在途旧 getList，防写后旧响应回滚（在状态写入完成之后 bump）
-          listRequestSeq++
+          listRequestSeq.invalidate()
         }
         // 使用 displayName（中文名）或 storeId 作为显示名称
         const displayName = config.displayName || storeId
@@ -425,7 +426,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
             pagination.value.total = Math.max(0, pagination.value.total - 1)
           }
           // M-RC-18：作废在途旧 getList，防写后旧响应回滚（在状态写入完成之后 bump）
-          listRequestSeq++
+          listRequestSeq.invalidate()
         }
         // 使用 displayName（中文名）或 storeId 作为显示名称
         const displayName = config.displayName || storeId
@@ -521,7 +522,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
           if (autoSync) {
             pruneDeletedEntities(result.success_ids, result.success_count)
             // M-RC-18：作废在途旧 getList，防写后旧响应回滚（在状态写入完成之后 bump）
-            listRequestSeq++
+            listRequestSeq.invalidate()
           }
 
           // 根据结果给出消息提示（适配后端 fail_items 格式）
@@ -554,7 +555,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
         total: 0,
       }
       // M-RC-18：清空后作废在途旧 getList，防止旧响应回填已清空状态（与写路径同机理）
-      listRequestSeq++
+      listRequestSeq.invalidate()
     }
     // 注意：Pinia setup store 会自动解包 ref/computed
     // 返回的对象会被 Pinia 处理，外部访问时得到解包后的值

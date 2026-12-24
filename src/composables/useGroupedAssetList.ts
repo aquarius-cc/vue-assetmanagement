@@ -27,6 +27,7 @@ import { notifyCallerError } from '@/utils/errorHandler'
 import { useGroupChildrenCache } from './useGroupChildrenCache'
 import { useGroupedAssetSelection } from './useGroupedAssetSelection'
 import type { AssetDetail, AssetGroupQueryParams, AssetGroupSummary } from '@/types/asset'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 /** 可配置的组尺寸（缺省值与后端分页默认值一致） */
 export interface GroupedAssetListOptions {
@@ -94,7 +95,7 @@ export function useGroupedAssetList(options: GroupedAssetListOptions = {}): Grou
 
   // [M-22] 汇总请求序号：仅最新请求的响应写入状态，丢弃慢响应防止翻页/筛选竞态覆盖
   // 范式同 createEntityStore listRequestSeq
-  let summaryRequestSeq = 0
+  const summaryRequestSeq = createRequestSequence()
 
   // [AUD-48] 回滚锚：最近一次成功加载的页码；新查询前重置为 1（失败回 1 而非旧页）
   let lastLoadedPage = 1
@@ -104,7 +105,7 @@ export function useGroupedAssetList(options: GroupedAssetListOptions = {}): Grou
 
   /** 拉取汇总分页 */
   const fetchSummaries = async (): Promise<void> => {
-    const seq = ++summaryRequestSeq
+    const seq = summaryRequestSeq.next()
     summaryLoading.value = true
     try {
       const response = await assetAPI.getGroupedAssets({
@@ -112,12 +113,12 @@ export function useGroupedAssetList(options: GroupedAssetListOptions = {}): Grou
         page: currentPage.value,
         page_size: pageSize.value,
       })
-      if (seq !== summaryRequestSeq) return // 过期响应：被更新请求取代，跳过状态写回
+      if (!summaryRequestSeq.isCurrent(seq)) return // 过期响应：被更新请求取代，跳过状态写回
       summaries.value = response.results
       summaryTotal.value = response.count
       lastLoadedPage = currentPage.value // [AUD-48] 成功锚定
     } catch (error) {
-      if (seq !== summaryRequestSeq) return // 过期响应：跳过错误清空
+      if (!summaryRequestSeq.isCurrent(seq)) return // 过期响应：跳过错误清空
       logError('composables/useGroupedAssetList', '[分组汇总]', error)
       // [M-RC-09] 单出口：AxiosError 由拦截器已提示，仅非 AxiosError 弹一次
       notifyCallerError(error, '加载资产分组汇总失败')
@@ -126,7 +127,7 @@ export function useGroupedAssetList(options: GroupedAssetListOptions = {}): Grou
       // [AUD-48] 回滚乐观写的页码到最近成功页：失败页不被早退守卫锁死, 可重试
       currentPage.value = lastLoadedPage
     } finally {
-      if (seq === summaryRequestSeq) summaryLoading.value = false
+      if (summaryRequestSeq.isCurrent(seq)) summaryLoading.value = false
     }
   }
 

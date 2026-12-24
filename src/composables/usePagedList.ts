@@ -14,6 +14,7 @@ import { type Ref, ref } from 'vue'
 import { logError } from '@/utils/logger'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 /** 分页列表 Composable 的配置项 */
 export interface PagedListOptions<TItem> {
@@ -72,18 +73,18 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
 
   // [M-14] 请求序号：仅最新请求的响应写入状态，丢弃慢响应防止覆盖新数据
   // 范式同 createEntityStore listRequestSeq / dashboard trendRequestId
-  let listRequestSeq = 0
+  const listRequestSeq = createRequestSequence()
 
   // [AUD-48] 回滚锚：最近一次成功加载的页码；新搜索前重置为 1（失败回 1 而非旧页）
   let lastLoadedPage = 1
 
   /** 内部请求方法 */
   const fetchList = async (params: Record<string, unknown>) => {
-    const seq = ++listRequestSeq
+    const seq = listRequestSeq.next()
     loading.value = true
     try {
       const response = await fetcher({ ...params, ...fixedParams })
-      if (seq !== listRequestSeq) return // 过期响应：被更新请求取代，跳过状态写回
+      if (!listRequestSeq.isCurrent(seq)) return // 过期响应：被更新请求取代，跳过状态写回
       // [S10/M-RC-13] stale 透传：底层 store 判定本次响应过期（返回 skipWrite）时
       // 跳过写回，保留现有表格数据（不把 undefined 翻译成权威空集）
       if (response.skipWrite) return
@@ -91,7 +92,7 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
       total.value = response.count
       lastLoadedPage = params.page as number // [AUD-48] 成功锚定
     } catch (error) {
-      if (seq !== listRequestSeq) return // 过期响应：同样跳过错误清空
+      if (!listRequestSeq.isCurrent(seq)) return // 过期响应：同样跳过错误清空
       logError('composables/usePagedList', `[${tag}]`, error)
       // [M-RC-09] 单出口：AxiosError 由拦截器已提示，仅非 AxiosError 弹一次
       notifyCallerError(error, errorMessage)
@@ -100,7 +101,7 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
       // [AUD-48] 回滚乐观写的页码到最近成功页：失败页不被早退守卫锁死, 可重试
       currentPage.value = lastLoadedPage
     } finally {
-      if (seq === listRequestSeq) loading.value = false
+      if (listRequestSeq.isCurrent(seq)) loading.value = false
     }
   }
 

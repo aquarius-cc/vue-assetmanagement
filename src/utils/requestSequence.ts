@@ -5,15 +5,22 @@
  *   - createRequestSequence: 创建序号守卫（next/isCurrent/invalidate）
  * @callers
  *   - components/componentsdetails/components/DepartmentEmployeeList（第6批 性能①）
+ *   - composables/usePagedList（[M-14] 范式出处）
+ *   - composables/useExportableAssets（[M-39]）
+ *   - composables/useGroupedAssetList（[M-22]）
+ *   - composables/usePaginationSearchState（[I-8] 双入口共享）
+ *   - composables/useSuggestionFetcher（[BF-095/M-9]）
+ *   - stores/notificationStore（[M-32]）
+ *   - stores/createEntityStore（[I-8] 工厂级 + silent 豁免）
+ *   - stores/auditLogStore（[M-17]）
  * @dependsOn
  *   - 无外部依赖
  * @description
  *   范式同 usePagedList [M-14] / createEntityStore listRequestSeq：并发请求场景下
  *   仅最新序号的响应可写状态，丢弃慢响应防止覆盖新数据。
- *   §5.2 决策（第6批）：存量 9 处内联序号（6 composable + 3 store）登记 C 区豁免，
- *   各文件下次功能改动时顺带迁移；本工厂为新增代码的唯一范式。
- *   2026-12-20 账实同步：现 8 处（5 composable + 3 store，useNotification.ts 守卫经
- *   S12/B-32 收敛消项），迁移触发条件不变；本工厂仍为新增代码唯一范式。
+ *   C-21 收口（2026-12-24）：存量 8 处内联序号（5 composable + 3 store）已全量迁移至本工厂，
+ *   守卫面 8→0，本工厂为唯一范式；AST 护栏 src/__tests__/requestSequenceSingleSource.spec.ts
+ *   防回潮（断言 a 零内联模式 + 断言 b 工厂实例恰 1）。
  *   生命周期（何时 invalidate）归调用方——本工厂不注入 onBeforeUnmount 等钩子。
  */
 

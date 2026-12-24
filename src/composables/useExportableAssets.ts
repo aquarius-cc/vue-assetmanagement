@@ -15,6 +15,7 @@ import type { AssetSimpleReturn, AssetListSimpleResponse } from '@/types/asset'
 import { logError } from '@/utils/logger'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 export function useExportableAssets() {
   const list = ref<AssetSimpleReturn[]>([])
@@ -30,22 +31,22 @@ export function useExportableAssets() {
 
   // [M-39] 请求序号：仅最新请求的响应写入状态，丢弃慢响应防止覆盖新数据
   // 范式同 usePagedList [M-14] / useGroupedAssetList [M-22]
-  let listRequestSeq = 0
+  const listRequestSeq = createRequestSequence()
 
   const fetchList = async (page: number, extraParams: Record<string, string | number>) => {
-    const seq = ++listRequestSeq
+    const seq = listRequestSeq.next()
     loading.value = true
     // [M-39] 请求前写页码：防慢响应到达后才回写导致 currentPage 回退/竞态覆盖
     currentPage.value = page
     try {
       const params = { page, page_size: pageSize.value, ...extraParams }
       const response: AssetListSimpleResponse = await assetAPI.searchAvailableAssets(params)
-      if (seq !== listRequestSeq) return // 过期响应：被更新请求取代，跳过状态写回
+      if (!listRequestSeq.isCurrent(seq)) return // 过期响应：被更新请求取代，跳过状态写回
       list.value = response.results
       total.value = response.count
       lastLoadedPage = page // [AUD-48] 成功锚定
     } catch (error) {
-      if (seq !== listRequestSeq) return // 过期响应：跳过错误清空
+      if (!listRequestSeq.isCurrent(seq)) return // 过期响应：跳过错误清空
       logError('composables/useExportableAssets', '[useExportableAssets] 获取可出库资产失败', error)
       // [M-RC-09] 单出口：AxiosError 由拦截器已提示，仅非 AxiosError 弹一次
       notifyCallerError(error, '加载可出库资产列表失败')
@@ -54,7 +55,7 @@ export function useExportableAssets() {
       // [AUD-48] 回滚乐观写的页码到最近成功页：失败页不被早退守卫锁死, 可重试
       currentPage.value = lastLoadedPage
     } finally {
-      if (seq === listRequestSeq) loading.value = false
+      if (listRequestSeq.isCurrent(seq)) loading.value = false
     }
   }
 

@@ -13,6 +13,7 @@ import { ref } from 'vue'
 import { readReactive } from '@/utils/reactiveAccess'
 import { logError, logWarn } from '@/utils/logger'
 import { notifyCallerError } from '@/utils/errorHandler'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 export interface SearchConfig<T> {
   performSearch: (
@@ -58,7 +59,7 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
   const searchParams = ref<Record<string, string>>({})
 
   // [I-8] 搜索竞态守卫：仅最新请求的响应可写状态（范式同 dashboard.ts trendRequestId）
-  let searchSeq = 0
+  const searchSeq = createRequestSequence()
 
   /** 获取当前页码的读写代理 */
   const getPage = () => readReactive<number>(currentPage)
@@ -89,12 +90,12 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
       return loadList(1, getSize())
     }
 
-    const seq = ++searchSeq
+    const seq = searchSeq.next()
     try {
       isSearching.value = true
       const response = await searchConfig.performSearch(keyword.trim(), getPage(), getSize())
       // [I-8] 过期响应：被更新请求取代，跳过结果写回
-      if (seq !== searchSeq) return
+      if (!searchSeq.isCurrent(seq)) return
       // [M-RC-13] store 判定 stale 时返回 undefined：跳过写回，保留现有搜索结果
       if (!response) return
       searchResults.value = response.results || []
@@ -102,7 +103,7 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
       updateTotal(response.count)
     } catch (error) {
       // [I-8] 过期失败：不得清空更新请求的结果，仅最新失败才清空
-      if (seq !== searchSeq) throw error
+      if (!searchSeq.isCurrent(seq)) throw error
       logError(
         'composables/usePaginationSearchState',
         '[usePaginationSearch] Search failed:',
@@ -115,7 +116,7 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
       throw error
     } finally {
       // [I-8] 过期请求不复位标志：新请求可能仍在进行中
-      if (seq === searchSeq) isSearching.value = false
+      if (searchSeq.isCurrent(seq)) isSearching.value = false
     }
   }
 
@@ -184,12 +185,12 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
       return fallbackSearchWithoutMultiParam(params)
     }
 
-    const seq = ++searchSeq
+    const seq = searchSeq.next()
     try {
       isSearching.value = true
       const response = await searchConfig.performSearchWithParams(params, getPage(), getSize())
       // [I-8] 过期响应：被更新请求取代，跳过结果写回
-      if (seq !== searchSeq) return
+      if (!searchSeq.isCurrent(seq)) return
       // [M-RC-13] store 判定 stale 时返回 undefined：跳过写回，保留现有搜索结果
       if (!response) return
       searchResults.value = response.results || []
@@ -197,7 +198,7 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
       updateTotal(response.count)
     } catch (error) {
       // [I-8] 过期失败：不得清空更新请求的结果，仅最新失败才清空
-      if (seq !== searchSeq) throw error
+      if (!searchSeq.isCurrent(seq)) throw error
       logError(
         'composables/usePaginationSearchState',
         '[usePaginationSearch] Search failed:',
@@ -210,7 +211,7 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
       throw error
     } finally {
       // [I-8] 过期请求不复位标志：新请求可能仍在进行中
-      if (seq === searchSeq) isSearching.value = false
+      if (searchSeq.isCurrent(seq)) isSearching.value = false
     }
   }
 

@@ -1,4 +1,5 @@
 import { logError } from '@/utils/logger'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 /**
  * @file 通用建议获取器工厂，适配 el-autocomplete 的 fetch-suggestions 签名
@@ -39,21 +40,21 @@ export function createSuggestionFetcher<T, R>(options: SuggestionFetcherOptions<
   const { fetchData, filter, sort, transform, keywordMatch } = options
   // [BF-095/M-9] 乱序守卫：连续触发时仅最后一次调用的响应可回填 cb，
   // 过期响应（网络抖动下旧请求后到）直接丢弃，防建议列表被旧数据覆盖。
-  let fetchSeq = 0
+  const fetchSeq = createRequestSequence()
 
   return async (queryString: string, cb: (results: R[]) => void) => {
     if (!queryString || queryString.trim() === '') {
-      fetchSeq++ // 清空输入同样使在途请求过期
+      fetchSeq.invalidate() // 清空输入同样使在途请求过期
       cb([])
       return
     }
 
-    const seq = ++fetchSeq
+    const seq = fetchSeq.next()
 
     try {
       // 1. 获取原始数据（M-16：seq 过期时 fetchData 返回 undefined，按空数组处理）
       let items = (await fetchData(queryString.trim())) ?? []
-      if (seq !== fetchSeq) return // 过期响应丢弃，不覆盖新结果
+      if (!fetchSeq.isCurrent(seq)) return // 过期响应丢弃，不覆盖新结果
 
       // 2. 前端过滤
       if (filter) {
@@ -76,7 +77,7 @@ export function createSuggestionFetcher<T, R>(options: SuggestionFetcherOptions<
       cb(suggestions)
     } catch (error) {
       logError('composables/useSuggestionFetcher', '获取建议失败:', error)
-      if (seq === fetchSeq) cb([])
+      if (fetchSeq.isCurrent(seq)) cb([])
     }
   }
 }
