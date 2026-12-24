@@ -28,20 +28,23 @@
  */
 
 import { logWarn } from '@/utils/logger'
+import { AssetCurrentStatus } from '@/types/asset'
 
 // ===== 资产状态映射 =====
+// 【BF-252/2.4】键面收敛至 AssetCurrentStatus 计算属性（运行时键值逐字不变，8 态字符串字面
+// 仅存于 types/asset.ts 单源；AST 守卫 assetStatusLiteralSource.spec.ts 只扫本两声明的键节点）
 export const ASSET_STATUS_MAP: Record<
   string,
   { label: string; type: 'success' | 'warning' | 'danger' | 'info' | 'primary' }
 > = {
-  in_store: { label: '在库', type: 'success' },
-  in_use: { label: '在用', type: 'primary' },
-  recycled_pending: { label: '已回收待发放', type: 'info' },
-  broken: { label: '已损坏', type: 'danger' },
-  repairing: { label: '维修中', type: 'warning' },
-  lost: { label: '已遗失', type: 'danger' },
-  damaged: { label: '待报废', type: 'warning' },
-  scrapped: { label: '已报废', type: 'info' },
+  [AssetCurrentStatus.IN_STORE]: { label: '在库', type: 'success' },
+  [AssetCurrentStatus.IN_USE]: { label: '在用', type: 'primary' },
+  [AssetCurrentStatus.RECYCLED_PENDING]: { label: '已回收待发放', type: 'info' },
+  [AssetCurrentStatus.BROKEN]: { label: '已损坏', type: 'danger' },
+  [AssetCurrentStatus.REPAIRING]: { label: '维修中', type: 'warning' },
+  [AssetCurrentStatus.LOST]: { label: '已遗失', type: 'danger' },
+  [AssetCurrentStatus.DAMAGED]: { label: '待报废', type: 'warning' },
+  [AssetCurrentStatus.SCRAPPED]: { label: '已报废', type: 'info' },
 }
 
 // ===== 出库状态映射（出库资产的当前状态，对齐 OutAssetCurrentStatus 枚举）=====
@@ -331,12 +334,12 @@ export function getStatusColor(status: string): string {
  * 用于 ECharts 环形图扇区着色，避免在 Store/组件中重复定义颜色值（DR-4）。
  */
 export const ASSET_STATUS_CHART_COLORS: Record<string, string> = {
-  in_store: STATUS_COLOR_MAP.success, // 在库 → 绿色
-  in_use: STATUS_COLOR_MAP.primary, // 在用 → 蓝色
-  recycled_pending: '#13C2C2', // 已回收待发放 → 青色
-  broken: STATUS_COLOR_MAP.danger, // 已损坏 → 红色
-  repairing: STATUS_COLOR_MAP.warning, // 维修中 → 橙色
-  lost: '#F759AB', // 已遗失 → 品红
-  damaged: '#FA8C16', // 待报废 → 深橙
-  scrapped: STATUS_COLOR_MAP.info, // 已报废 → 灰色
+  [AssetCurrentStatus.IN_STORE]: STATUS_COLOR_MAP.success, // 在库 → 绿色
+  [AssetCurrentStatus.IN_USE]: STATUS_COLOR_MAP.primary, // 在用 → 蓝色
+  [AssetCurrentStatus.RECYCLED_PENDING]: '#13C2C2', // 已回收待发放 → 青色
+  [AssetCurrentStatus.BROKEN]: STATUS_COLOR_MAP.danger, // 已损坏 → 红色
+  [AssetCurrentStatus.REPAIRING]: STATUS_COLOR_MAP.warning, // 维修中 → 橙色
+  [AssetCurrentStatus.LOST]: '#F759AB', // 已遗失 → 品红
+  [AssetCurrentStatus.DAMAGED]: '#FA8C16', // 待报废 → 深橙
+  [AssetCurrentStatus.SCRAPPED]: STATUS_COLOR_MAP.info, // 已报废 → 灰色
 }

@@ -17,6 +17,7 @@ vi.mock('element-plus', () => ({
 
 import { useScrapableAssets } from '../useScrapableAssets'
 import { ElMessage } from 'element-plus'
+import { AssetCurrentStatus } from '@/types/asset'
 
 const mockElMessageError = vi.mocked(ElMessage.error)
 
@@ -58,6 +59,15 @@ describe('useScrapableAssets', () => {
         page_size: DEFAULT_PAGE_SIZE,
         asset_current_status__in: 'in_use,recycled_pending,broken,lost',
       })
+      // 【BF-252/2.4】线格式字面量锁住对外请求参数；枚举一致性防生产代码与枚举脱钩
+      expect(
+        [
+          AssetCurrentStatus.IN_USE,
+          AssetCurrentStatus.RECYCLED_PENDING,
+          AssetCurrentStatus.BROKEN,
+          AssetCurrentStatus.LOST,
+        ].join(','),
+      ).toBe('in_use,recycled_pending,broken,lost')
       expect(list.value).toEqual(items)
       expect(total.value).toBe(1)
     })

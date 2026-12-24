@@ -8,7 +8,7 @@
  *   - stores/assetStore: searchAssets API
  */
 import { useAssetStore } from '@/stores/assetStore'
-import type { AssetDetail } from '@/types/asset'
+import { AssetCurrentStatus, type AssetDetail } from '@/types/asset'
 import { usePagedList, type PagedListReturn } from './usePagedList'
 
 /** 保留类型别名以兼容外部引用 */
@@ -24,7 +24,7 @@ export function useWastedAssets(): UseWastedAssetsReturn {
   return usePagedList<AssetDetail>({
     tag: 'useWastedAssets',
     errorMessage: '加载已报废资产列表失败',
-    fixedParams: { asset_current_status: 'scrapped' },
+    fixedParams: { asset_current_status: AssetCurrentStatus.SCRAPPED },
     fetcher: (params) =>
       assetStore.searchAssets(params as unknown as Parameters<typeof assetStore.searchAssets>[0]),
   })

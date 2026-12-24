@@ -8,33 +8,42 @@
  * CHART_ORDER 自 dashboard.ts statusOverview 内联数组物理提取，渲染顺序零逻辑变更。
  */
 import { STATUS_COLOR_MAP } from '@/utils/statusMapping'
+import { AssetCurrentStatus } from '@/types/asset'
 
 export const STATUS_GROUPS = {
   normal: {
     label: '正常资产',
     color: STATUS_COLOR_MAP.success,
-    items: ['in_store', 'in_use', 'recycled_pending'] as string[],
+    items: [
+      AssetCurrentStatus.IN_STORE,
+      AssetCurrentStatus.IN_USE,
+      AssetCurrentStatus.RECYCLED_PENDING,
+    ] as string[],
   },
   abnormal: {
     label: '异常资产',
     color: STATUS_COLOR_MAP.warning,
-    items: ['broken', 'repairing', 'lost'] as string[],
+    items: [
+      AssetCurrentStatus.BROKEN,
+      AssetCurrentStatus.REPAIRING,
+      AssetCurrentStatus.LOST,
+    ] as string[],
   },
   scrap: {
     label: '报废流程',
     color: STATUS_COLOR_MAP.info,
-    items: ['damaged', 'scrapped'] as string[],
+    items: [AssetCurrentStatus.DAMAGED, AssetCurrentStatus.SCRAPPED] as string[],
   },
 } as const
 
-/** 图表扇区统一渲染顺序（8 态业务排序，自 dashboard.ts 内联数组提取） */
+/** 图表扇区统一渲染顺序（8 态业务排序，自 dashboard.ts 内联数组提取；BF-252/2.4 键面收敛至枚举单源） */
 export const CHART_ORDER = [
-  'in_use',
-  'in_store',
-  'recycled_pending',
-  'broken',
-  'repairing',
-  'lost',
-  'damaged',
-  'scrapped',
+  AssetCurrentStatus.IN_USE,
+  AssetCurrentStatus.IN_STORE,
+  AssetCurrentStatus.RECYCLED_PENDING,
+  AssetCurrentStatus.BROKEN,
+  AssetCurrentStatus.REPAIRING,
+  AssetCurrentStatus.LOST,
+  AssetCurrentStatus.DAMAGED,
+  AssetCurrentStatus.SCRAPPED,
 ] as const

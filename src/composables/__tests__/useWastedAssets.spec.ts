@@ -17,6 +17,7 @@ vi.mock('element-plus', () => ({
 
 import { useWastedAssets } from '../useWastedAssets'
 import { ElMessage } from 'element-plus'
+import { AssetCurrentStatus } from '@/types/asset'
 
 const mockElMessageError = vi.mocked(ElMessage.error)
 
@@ -58,6 +59,8 @@ describe('useWastedAssets', () => {
         page_size: DEFAULT_PAGE_SIZE,
         asset_current_status: 'scrapped',
       })
+      // 【BF-252/2.4】线格式字面量锁住对外请求参数；枚举一致性防生产代码与枚举脱钩
+      expect(AssetCurrentStatus.SCRAPPED).toBe('scrapped')
       expect(list.value).toEqual(items)
       expect(total.value).toBe(2)
     })
