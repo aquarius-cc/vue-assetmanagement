@@ -65,7 +65,7 @@
 
             <!-- 资产状态列自定义渲染 -->
             <template #outasset_current_status="{ row }">
-              <StatusTag :status="row.outasset_current_status || ''" map-type="outasset" />
+              <StatusTag :status="row.outasset_current_status || ''" map-type="asset" />
             </template>
           </CommonList>
 

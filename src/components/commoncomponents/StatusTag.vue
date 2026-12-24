@@ -23,7 +23,6 @@ import { logWarn } from '@/utils/logger'
 import {
   getStatusInfo,
   ASSET_STATUS_MAP,
-  OUTASSET_STATUS_MAP,
   APPROVAL_STATUS_MAP,
   REPAIR_STATUS_MAP,
   HARD_DISK_STATUS_MAP,
@@ -34,14 +33,13 @@ const props = defineProps<{
   /** 状态值 */
   status: string
   /** 状态映射类型，默认 asset */
-  mapType?: 'asset' | 'outasset' | 'approval' | 'repair' | 'harddisk' | 'employee'
+  mapType?: 'asset' | 'approval' | 'repair' | 'harddisk' | 'employee'
   /** 自定义映射表 */
   customMap?: Record<string, { label: string; type: string }>
 }>()
 
 const MAP_SELECTOR = {
   asset: ASSET_STATUS_MAP,
-  outasset: OUTASSET_STATUS_MAP,
   approval: APPROVAL_STATUS_MAP,
   repair: REPAIR_STATUS_MAP,
   harddisk: HARD_DISK_STATUS_MAP,

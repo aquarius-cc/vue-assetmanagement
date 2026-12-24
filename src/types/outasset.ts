@@ -3,8 +3,6 @@
  * @module types/outasset
  * @exports
  *   - OutAssetType: 出库类型枚举
- *   - OutAssetCurrentStatus: 出库状态（[OP-14] 别名 re-export @/types/asset 的 AssetCurrentStatus，8 态单源）
- *     （状态映射为 @/utils/statusMapping 的 OUTASSET_STATUS_MAP,本文件不含映射）
  *   - OutAssetCreateForm/OutAssetUpdateForm/OutAssetCreateExtended: 出库资产表单接口
  *   - OutAsset/OutAssetDetail: 出库资产基础与详情接口
  *   - RecyclableOutAsset/RecyclableOutAssetResponse: 可回收出库资产接口
@@ -50,10 +48,10 @@ export enum OutAssetType {
  * - scrapped: 已报废
  *
  * [OP-14/DR-1] 原 OutAssetCurrentStatus 枚举与 AssetCurrentStatus（@/types/asset）8 值完全重复，
- * 且无任何消费者，收敛为别名 re-export 消除第二份 8 态真值源（导出名保留，状态映射见
- * @/utils/statusMapping 的 OUTASSET_STATUS_MAP，本文件不含映射）。
+ * 且无任何消费者，收敛为别名 re-export 消除第二份 8 态真值源。
+ * [C-2 收口 2026-12-24] 别名 re-export 已删除（零消费者）：出库资产状态直接用
+ * @/types/asset 的 AssetCurrentStatus，状态渲染映射见 @/utils/statusMapping 的 ASSET_STATUS_MAP。
  */
-export { AssetCurrentStatus as OutAssetCurrentStatus } from '@/types/asset'
 
 // ==================== 基础接口定义 ====================
 

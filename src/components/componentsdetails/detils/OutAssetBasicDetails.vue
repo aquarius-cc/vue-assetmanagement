@@ -17,7 +17,7 @@
     <div class="status-badges">
       <StatusTag
         :status="showOutAssetDetails?.outasset_current_status || ''"
-        map-type="outasset"
+        map-type="asset"
         size="large"
         class="status-tag"
       />

@@ -3,7 +3,6 @@
  * @module src/utils/statusMapping
  * @exports
  *   - ASSET_STATUS_MAP: 资产状态映射表
- *   - OUTASSET_STATUS_MAP: 出库状态映射表
  *   - APPROVAL_STATUS_MAP: 审批状态映射表
  *   - REPAIR_STATUS_MAP: 维修状态映射表
  *   - CONTRACT_STATUS_MAP: 合同状态映射表（对齐 ContractStatus 八状态）
@@ -17,7 +16,6 @@
  *   - getRepairStatusText / getRepairStatusTagType: 维修状态文本与标签类型
  *   - getContractStatusText / getContractStatusTagType: 合同状态文本与标签类型
  *   - getHardDiskStatusText / getHardDiskStatusTagType: 硬盘状态文本与标签类型
- *   - getOutAssetStatusText / getOutAssetStatusTagType: 出库状态文本与标签类型
  *   - getEmployeeStatusText / getEmployeeStatusTagType: 员工状态文本与标签类型
  *   - getStatusColor: 获取状态对应的 hex 颜色值
  * @callers
@@ -47,10 +45,7 @@ export const ASSET_STATUS_MAP: Record<
   [AssetCurrentStatus.SCRAPPED]: { label: '已报废', type: 'info' },
 }
 
-// ===== 出库状态映射（出库资产的当前状态，对齐 OutAssetCurrentStatus 枚举）=====
-// P3-03:后端 outasset_current_status 为 read_only 直取资产 8 态,故与 ASSET_STATUS_MAP
-// 完全同集——按 DR-1 收敛为别名,禁止两处独立维护(原 4 键缺失 in_store/broken/repairing/lost)。
-export const OUTASSET_STATUS_MAP = ASSET_STATUS_MAP
+// 出库资产当前状态直取资产 8 态（read_only），渲染统一走 ASSET_STATUS_MAP（C-2 收口：别名已删）
 
 // ===== 审批状态映射 =====
 export const APPROVAL_STATUS_MAP: Record<
@@ -290,16 +285,6 @@ export function getHardDiskStatusTagType(status: string) {
 /** 获取硬盘状态文本 */
 export function getHardDiskStatusText(status: string) {
   return getStatusInfo(status, HARD_DISK_STATUS_MAP).label
-}
-
-/** 获取出库状态标签类型 */
-export function getOutAssetStatusTagType(status: string) {
-  return getStatusInfo(status, OUTASSET_STATUS_MAP).type
-}
-
-/** 获取出库状态文本 */
-export function getOutAssetStatusText(status: string) {
-  return getStatusInfo(status, OUTASSET_STATUS_MAP).label
 }
 
 /** 获取员工状态标签类型 */

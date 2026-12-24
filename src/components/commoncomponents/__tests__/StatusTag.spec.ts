@@ -23,12 +23,25 @@ describe('StatusTag', () => {
     expect(wrapper.text()).toContain('unknown_status')
   })
 
-  it('supports outasset mapType', () => {
-    const wrapper = mount(StatusTag, {
-      props: { status: 'pending', mapType: 'outasset' },
-      global: { stubs },
-    })
-    expect(wrapper.text()).toBeTruthy()
+  // 【CT-4/C-2 收口】出库资产状态渲染锚:8 态经 asset 分支全部命中中文映射,
+  // 任一状态回退原始值即失败(原 mapType='outasset' 弱断言已删,OUTASSET_STATUS_MAP 别名与 asset 同源)
+  it('renders all 8 asset statuses for out-asset current status (CT-4)', () => {
+    vi.mocked(logWarn).mockClear()
+    const expectedLabels: Record<string, string> = {
+      in_store: '在库',
+      in_use: '在用',
+      recycled_pending: '已回收待发放',
+      broken: '已损坏',
+      repairing: '维修中',
+      lost: '已遗失',
+      damaged: '待报废',
+      scrapped: '已报废',
+    }
+    for (const [status, label] of Object.entries(expectedLabels)) {
+      const wrapper = mount(StatusTag, { props: { status }, global: { stubs } })
+      expect(wrapper.text()).toContain(label)
+      expect(logWarn).not.toHaveBeenCalled()
+    }
   })
 
   it('supports custom map override', () => {

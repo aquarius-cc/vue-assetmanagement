@@ -19,7 +19,6 @@
  *   - ASSET_STATUS_MAP / outassetTypeMapping: 资产状态与出库类型映射
  *   - parseExcelDate: 解析 Excel 中的日期字符串
  *   - getAssetStatusText: 获取资产状态中文文本
- *   - getOutAssetStatusText: 获取出库资产状态中文文本
  * @callers
  *   - stores/dashboard
  *   - composables/useAssetInfoCards, useAssetExtendedInfoCards, useOutAssetDetailCards, useRecycleAssetDetailCards, useAssetListConfig
