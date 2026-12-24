@@ -117,15 +117,17 @@
             </el-form-item>
           </el-col>
 
-          <!-- 预估价值 -->
-          <el-col :xs="24" :sm="24" :md="12">
+          <!-- 预估价值（BF-251 三层口径：显示=canMaintainUnregistered，dept_manager
+               对 create/update 403 不显示输入框；回填=canViewPurchasePrice 仅
+               system_admin；提交=sys 始终带键可 null 清空、aa 空值省略键保库值） -->
+          <el-col v-if="canMaintainUnregistered" :xs="24" :sm="24" :md="12">
             <el-form-item label="预估价值" prop="estimated_value">
               <el-input-number
                 v-model="formData.estimated_value"
                 :min="0"
                 :precision="2"
                 :step="100"
-                placeholder="请输入预估价值（可选）"
+                :placeholder="isEditMode ? '留空保持原值' : '请输入预估价值（可选）'"
                 style="width: 100%"
               />
             </el-form-item>
@@ -224,6 +226,12 @@ import { ScenarioType } from '@/types/unregisteredasset'
 import { useUnregisteredFormLinkage } from '@/composables/useUnregisteredFormLinkage'
 import { logError } from '@/utils/logger'
 import { deepClone } from '@/utils/deepClone'
+import { usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
+import { usePermission } from '@/composables/usePermission'
+
+// ===== BF-251：采购单价可见性 + 维护权限（表单三层口径） =====
+const { canViewPurchasePrice } = usePurchasePriceVisibility()
+const { canMaintainUnregistered } = usePermission()
 
 // ===== 状态与实例 =====
 const route = useRoute()
@@ -320,19 +328,29 @@ const notifySubmitError = (error: unknown) => {
 }
 
 // ===== 提交数据（仅包含 API 需要的字段）=====
-const submitData = computed<UnregisteredAssetCreateForm>(() => ({
-  scenario_type: formData.scenario_type,
-  discovery_date: formData.discovery_date,
-  discovery_location: formData.discovery_location,
-  asset_name: formData.asset_name,
-  asset_brand: formData.asset_brand || null,
-  asset_specification: formData.asset_specification || null,
-  unregistered_asset_type: formData.asset_type_code || null,
-  estimated_value: formData.estimated_value ?? null,
-  related_asset: formData.related_asset_code || null,
-  unregistered_asset_storage: formData.target_storage_code || null,
-  handle_description: formData.handle_description || null,
-}))
+const submitData = computed<UnregisteredAssetCreateForm>(() => {
+  const base: UnregisteredAssetCreateForm = {
+    scenario_type: formData.scenario_type,
+    discovery_date: formData.discovery_date,
+    discovery_location: formData.discovery_location,
+    asset_name: formData.asset_name,
+    asset_brand: formData.asset_brand || null,
+    asset_specification: formData.asset_specification || null,
+    unregistered_asset_type: formData.asset_type_code || null,
+    related_asset: formData.related_asset_code || null,
+    unregistered_asset_storage: formData.target_storage_code || null,
+    handle_description: formData.handle_description || null,
+  }
+  // 【BF-251 提交规则】system_admin 始终带键（可修改/提交 null 清空已回填值）；
+  // asset_admin 仅非空带键、空值省略——后端剔除响应后回填恒 null，省略键防
+  // 误清库值（「留空保持原值」语义；hasEdits 全键比对不受影响，formData 结构不变）
+  if (canViewPurchasePrice.value) {
+    base.estimated_value = formData.estimated_value ?? null
+  } else if (formData.estimated_value !== null && formData.estimated_value !== undefined) {
+    base.estimated_value = formData.estimated_value
+  }
+  return base
+})
 
 // ===== 表单验证规则 =====
 const formRules = computed(() => ({
@@ -384,7 +402,13 @@ const fillFormFromDetail = (
   formData.asset_type_code =
     typeof detail.unregistered_asset_type === 'string' ? detail.unregistered_asset_type : ''
   formData.asset_type_code_display = formData.asset_type_code
-  formData.estimated_value = detail.estimated_value ? Number(detail.estimated_value) : null
+  // 【BF-251 回填门控】仅 system_admin 回填（后端对非管理员剔除 estimated_value，
+  // 响应无该字段；asset_admin 输入框恒空 + 占位「留空保持原值」）
+  formData.estimated_value = canViewPurchasePrice.value
+    ? detail.estimated_value
+      ? Number(detail.estimated_value)
+      : null
+    : null
   formData.related_asset_code = orEmpty(resolveRelatedAssetCode(detail.related_asset))
   formData.related_asset_code_display = formData.related_asset_code
   formData.target_storage_code =

@@ -53,7 +53,7 @@
               >资产待报废</el-menu-item
             >
             <el-menu-item index="/main/wasteassetdetails">已报废资产</el-menu-item>
-            <el-menu-item index="/main/unregisteredassetdetails" v-if="canHandleUnregistered"
+            <el-menu-item index="/main/unregisteredassetdetails" v-if="canViewUnregistered"
               >未登记资产</el-menu-item
             >
             <el-menu-item index="/main/harddisksndetails">硬盘序列号</el-menu-item>
@@ -188,7 +188,7 @@ const {
   canOperateAsset,
   canManageSystem,
   canApproveDamaged,
-  canHandleUnregistered,
+  canViewUnregistered,
   canViewAuditLog,
 } = usePermission()
 

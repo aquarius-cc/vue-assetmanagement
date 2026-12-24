@@ -17,7 +17,7 @@ vi.mock('@/composables/usePermission', () => ({
     canOperateAsset: true,
     canManageSystem: true,
     canApproveDamaged: false,
-    canHandleUnregistered: false,
+    canViewUnregistered: false,
     canViewAuditLog: false,
   }),
 }))

@@ -66,7 +66,12 @@
           <el-table-column label="资产品牌" prop="data.asset_brand" width="100" />
           <el-table-column label="资产规格型号" prop="data.asset_specification" width="120" />
           <el-table-column label="资产类型编码" prop="data.asset_type_code" width="120" />
-          <el-table-column label="预估价值" prop="data.estimated_value" width="100" />
+          <el-table-column
+            v-if="canViewPurchasePrice"
+            label="预估价值"
+            prop="data.estimated_value"
+            width="100"
+          />
           <el-table-column label="关联资产编码" prop="data.related_asset_code" width="120" />
           <el-table-column label="目标仓库编码" prop="data.target_storage_code" width="120" />
           <el-table-column label="处理描述" prop="data.handle_description" show-overflow-tooltip />
@@ -118,6 +123,7 @@ import {
 } from '@/utils/batchImportHelpers'
 import BatchImportGuideCard from '@/components/commoncomponents/BatchImportGuideCard.vue'
 import { useUnregisteredAssetStore } from '@/stores/unregisteredAssetStore'
+import { usePurchasePriceVisibility } from '@/composables/usePurchasePriceVisibility'
 import type { UnregisteredAssetCreateForm } from '@/types/unregisteredasset'
 import { ScenarioType } from '@/types/unregisteredasset'
 import type { BatchImportConfig } from '@/utils/batchImport/types'
@@ -147,6 +153,9 @@ function hasNumberValue(v: string | number | null | undefined): boolean {
 const router = useRouter()
 const unregisteredAssetStore = useUnregisteredAssetStore()
 const fileList = ref<File[]>([])
+
+// ===== BF-251：采购单价可见性（预览列隐藏；解析/提交/模板/示例保留——输入侧允许提交） =====
+const { canViewPurchasePrice } = usePurchasePriceVisibility()
 
 // ===== 批量导入配置 =====
 const importConfig: BatchImportConfig<UnregisteredAssetExcelRow, UnregisteredAssetCreateForm> = {

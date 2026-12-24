@@ -14,8 +14,10 @@
       <div class="action-buttons">
         <el-button type="primary" :icon="Back" @click="handleBack">返回</el-button>
         <el-button type="warning" :icon="Download" @click="handleExport">导出</el-button>
-        <!-- 审批操作按钮（仅待审批状态显示） -->
-        <template v-if="detailData?.approval_status === 'pending'">
+        <!-- 审批操作按钮（仅待审批状态显示；BF-251 方案 A：补 canHandleUnregistered
+             角色门控——路由前缀已放开 asset_admin，此前靠前缀隐式挡审批按钮的防线
+             必须显式化，防 asset_admin 见 403 按钮） -->
+        <template v-if="detailData?.approval_status === 'pending' && canHandleUnregistered">
           <el-button type="success" @click="handleApprove">通过</el-button>
           <el-button type="danger" @click="handleReject">拒绝</el-button>
         </template>
@@ -83,7 +85,7 @@
               <span class="info-label">资产类型编码：</span>
               <span class="info-value">{{ detailData.unregistered_asset_type || '无' }}</span>
             </div>
-            <div class="info-item">
+            <div v-if="canViewPurchasePrice" class="info-item">
               <span class="info-label">预估价值：</span>
               <span class="info-value">{{ detailData.estimated_value ?? '无' }}</span>
             </div>
@@ -170,7 +172,7 @@
 <script lang="ts" setup>
 defineOptions({ name: 'UnregisteredAssetBasicDetails' })
 
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Back, Download, Document } from '@element-plus/icons-vue'
@@ -190,6 +192,11 @@ import { useUnregisteredApproval } from '@/composables/useUnregisteredApproval'
 import { formatDate } from '@/utils/Format'
 import { getApprovalStatusText, getApprovalStatusTagType } from '@/utils/statusMapping'
 import { logError } from '@/utils/logger'
+import {
+  usePurchasePriceVisibility,
+  filterPurchasePriceColumns,
+} from '@/composables/usePurchasePriceVisibility'
+import { usePermission } from '@/composables/usePermission'
 
 // ===== 状态与实例 =====
 const route = useRoute()
@@ -197,6 +204,15 @@ const router = useRouter()
 const unregisteredAssetStore = useUnregisteredAssetStore()
 const isLoading = ref(true)
 const detailData = ref<UnregisteredAsset | null>(null)
+
+// ===== BF-251：采购单价可见性 + 审批/维护权限 =====
+const { canViewPurchasePrice } = usePurchasePriceVisibility()
+const { canHandleUnregistered } = usePermission()
+
+/** 详情导出列：静态 20 列配置不改（spec 锁长度），消费处按可见性过滤 */
+const exportColumnsFiltered = computed(() =>
+  filterPurchasePriceColumns(exportColumns, canViewPurchasePrice.value),
+)
 
 // ===== Excel 导出配置（列配置已物理提取）=====
 const { exportDetail } = useExcelExport()
@@ -254,7 +270,7 @@ const handleExport = async () => {
   }
   await exportDetail(
     detailData.value,
-    exportColumns,
+    exportColumnsFiltered.value,
     `未登记资产_${detailData.value.unregistered_code || detailData.value.id}`,
     '未登记资产详情',
   )

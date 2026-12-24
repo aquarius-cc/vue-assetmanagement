@@ -20,11 +20,14 @@ import { usePermission } from '@/composables/usePermission'
 /**
  * 采购单价及其派生面的字段键（剔除面唯一声明，DR-1）。
  * 与后端 core/field_visibility.py 的 PURCHASE_PRICE_FIELDS 对称：
- * asset_purchase_price（列表/详情/导出/卡片）+ price_display（分组汇总派生展示串）。
+ * asset_purchase_price（列表/详情/导出/卡片）+ price_display（分组汇总派生展示串）
+ * + estimated_value（BF-251 扩展：未登记资产预估价值，为 asset_purchase_price
+ * 审批前同义字段，handlers.py:83 S1 审批直接写入，随口径①一并纳入剔除面）。
  */
 export const PURCHASE_PRICE_FIELD_KEYS: readonly string[] = [
   'asset_purchase_price',
   'price_display',
+  'estimated_value',
 ]
 
 /**

@@ -305,24 +305,29 @@ describe('usePermission', () => {
     })
   })
 
-  // ==================== M-RC-17：四判据层级口径矩阵（菜单/守卫/后端三方同口径） ====================
-  describe('M-RC-17 四判据层级矩阵', () => {
+  // ==================== M-RC-17：层级口径矩阵（菜单/守卫/后端三方同口径） ====================
+  describe('M-RC-17 层级口径矩阵', () => {
     // 期望矩阵（与 guards.ts roleWhitelist / 后端 permission_classes 层级同口径）：
-    //                    canManageSystem canApproveDamaged canHandleUnregistered canViewAuditLog
-    // regular_user            F                F                   F                   F
-    // auditor                 F                F                   F                   T
-    // dept_manager            F                T                   T                   F
-    // asset_admin             F                F                   F                   F
-    // system_admin            T                T                   T                   T
-    const matrix: Array<[string, boolean, boolean, boolean, boolean]> = [
-      ['regular_user', false, false, false, false],
-      ['auditor', false, false, false, true],
-      ['dept_manager', false, true, true, false],
-      ['asset_admin', false, false, false, false],
-      ['system_admin', true, true, true, true],
+    //                    canManageSystem canApproveDamaged canViewUnregistered canMaintainUnregistered canHandleUnregistered canViewAuditLog
+    // regular_user            F                F                   F                    F                    F                   F
+    // auditor                 F                F                   F                    F                    F                   T
+    // dept_manager            F                T                   T                    F                    T                   F
+    // asset_admin             F                F                   T                    T                    F                   F
+    // system_admin            T                T                   T                    T                    T                   T
+    //
+    // 【BF-251 方案 A】未登记资产三 computed 解耦：
+    //   canViewUnregistered（isAssetAdminOrAbove，菜单/路由查看）
+    //   canMaintainUnregistered（isAdmin ∪ asset_admin，写动作，对齐后端 IsSystemAdminOrAssetAdmin）
+    //   canHandleUnregistered（isDeptManagerOrAbove，审批语义专用）
+    const matrix: Array<[string, boolean, boolean, boolean, boolean, boolean, boolean]> = [
+      ['regular_user', false, false, false, false, false, false],
+      ['auditor', false, false, false, false, false, true],
+      ['dept_manager', false, true, true, false, true, false],
+      ['asset_admin', false, false, true, true, false, false],
+      ['system_admin', true, true, true, true, true, true],
     ]
 
-    for (const [role, sys, damaged, unregistered, audit] of matrix) {
+    for (const [role, sys, damaged, viewUnreg, maintainUnreg, handleUnreg, audit] of matrix) {
       it(`矩阵：${role}`, () => {
         mockAuthStore.userRole = role
         mockAuthStore.isSuperuser = false
@@ -331,7 +336,9 @@ describe('usePermission', () => {
 
         expect(p.canManageSystem.value).toBe(sys)
         expect(p.canApproveDamaged.value).toBe(damaged)
-        expect(p.canHandleUnregistered.value).toBe(unregistered)
+        expect(p.canViewUnregistered.value).toBe(viewUnreg)
+        expect(p.canMaintainUnregistered.value).toBe(maintainUnreg)
+        expect(p.canHandleUnregistered.value).toBe(handleUnreg)
         expect(p.canViewAuditLog.value).toBe(audit)
       })
     }

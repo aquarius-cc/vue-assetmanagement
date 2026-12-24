@@ -106,7 +106,22 @@ export function usePermission() {
   /** 报废审批 */
   const canApproveDamaged = computed(() => isDeptManagerOrAbove.value)
 
-  /** 未登记资产处理 */
+  /**
+   * 未登记资产查看（BF-251 方案 A，对齐后端 §4.5 查看矩阵）。
+   * asset_admin 及以上可见菜单/路由（后端 list/retrieve 门槛 IsAssetAdminOrAbove）。
+   */
+  const canViewUnregistered = computed(() => isAssetAdminOrAbove.value)
+
+  /**
+   * 未登记资产维护（BF-251 方案 A，对齐后端 §4.5 编辑/删除/批量删除矩阵）。
+   * 仅 system_admin 与 asset_admin（后端 create/update/destroy/batch_delete 门槛
+   * IsSystemAdminOrAssetAdmin）；dept_manager 对写动作 403，不显示写按钮。
+   */
+  const canMaintainUnregistered = computed(
+    () => isAdmin.value || role.value === ROLE_CODES.ASSET_ADMIN,
+  )
+
+  /** 未登记资产审批（审批语义专用，dept_manager 及以上；BF-251 后与查看/维护解耦） */
   const canHandleUnregistered = computed(() => isDeptManagerOrAbove.value)
 
   /**
@@ -145,6 +160,8 @@ export function usePermission() {
     canOperateAsset,
     canViewAsset,
     canApproveDamaged,
+    canViewUnregistered,
+    canMaintainUnregistered,
     canHandleUnregistered,
     canManageSystem,
     canViewAuditLog,

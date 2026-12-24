@@ -104,8 +104,14 @@ const REQUIRED_MIN_ROLE_ROUTES: Array<[string, RouteLike[]]> = [
 
 /**
  * 禁补清单（防扩权）：这 4 条的父前缀 /main/damagedassetdetails、
- * /main/unregisteredassetdetails 已在 roleWhitelist（仅 system_admin/dept_manager）。
- * checkRoleAccess 中 meta 优先于前缀回退，补 asset_admin(3 级) 会把 4/5 级门槛降到 3 级。
+ * /main/unregisteredassetdetails 已在 roleWhitelist（BF-251 后未登记资产前缀
+ * 开放至 system_admin/dept_manager/asset_admin，报废前缀仍 system_admin/dept_manager）。
+ * 【BF-251 措辞订正】原「补 asset_admin(3 级) 会把 4/5 级门槛降到 3 级」的理由随
+ * 前缀放开失效——现补 meta.requiredMinRole='asset_admin' 属**冗余声明**（前缀已
+ * 承载 asset_admin 放行，meta 不改变可达性），但仍禁止：meta 与前缀双源会制造
+ * 维护误导（改一处忘另一处），且本护栏的语义是「写入路由门槛单源 = 前缀，meta
+ * 仅用于前缀无法表达的 per-route 场景」。:173 requiredMinRole='asset_admin' 断言
+ * 保留不动（7 条写入路由的 meta 锚定护栏，与本清单正交）。
  */
 const FORBIDDEN_MIN_ROLE_ROUTES: Array<[string, RouteLike[]]> = [
   ['DamagedAssetForm', routesMainOperations],

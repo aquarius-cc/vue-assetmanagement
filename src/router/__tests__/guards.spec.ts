@@ -530,6 +530,41 @@ describe('Router Guards', () => {
       )
       expect(result).toBe('/main')
     })
+
+    // 【BF-251 方案 A】未登记资产前缀白名单开放至 asset_admin（对齐后端 §4.5
+    // list/retrieve IsAssetAdminOrAbove）；审批语义由按钮级 canHandleUnregistered
+    // 承载，路由前缀不单独承载审批。
+    it.each(['/main/unregisteredassetdetails', '/main/unregisteredassetbasicdetails'])(
+      'should allow asset_admin on %s（BF-251）',
+      async (path) => {
+        ;(decodeToken as any).mockReturnValue('valid-token')
+        mockAuthStore.isLoggedIn = true
+        mockAuthStore.access_token = 'valid-token'
+        mockAuthStore.userRole = 'asset_admin'
+        mockAuthStore.authInfo = { auth_id: 1, auth_username: 'aa' }
+
+        setupAndCapture()
+
+        const result = await beforeEachCallback({ path, meta: {} }, { path: '/' })
+        expect(result).toBe(true)
+      },
+    )
+
+    it.each(['/main/unregisteredassetdetails', '/main/unregisteredassetbasicdetails'])(
+      'should deny auditor on %s（BF-251 仍排除）',
+      async (path) => {
+        ;(decodeToken as any).mockReturnValue('valid-token')
+        mockAuthStore.isLoggedIn = true
+        mockAuthStore.access_token = 'valid-token'
+        mockAuthStore.userRole = 'auditor'
+        mockAuthStore.authInfo = { auth_id: 1, auth_username: 'au' }
+
+        setupAndCapture()
+
+        const result = await beforeEachCallback({ path, meta: {} }, { path: '/' })
+        expect(result).toBe('/main')
+      },
+    )
   })
 
   describe('roleWhitelist — auditor routes', () => {

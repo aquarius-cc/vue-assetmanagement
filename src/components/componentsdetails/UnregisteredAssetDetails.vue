@@ -43,9 +43,9 @@
             :detail-route-name="'UnregisteredAssetBasicDetails'"
             :show-detail-button="true"
             :show-actions="true"
-            :enable-edit="true"
-            :enable-delete="true"
-            :enable-selection="true"
+            :enable-edit="canMaintainUnregistered"
+            :enable-delete="canMaintainUnregistered"
+            :enable-selection="canMaintainUnregistered"
             :action-column-width="180"
             :page-size-options="slotProps.pageSizeOptions"
             @edit="handleEdit"
@@ -77,11 +77,16 @@
 
           <!-- 底部按钮组 -->
           <div class="bottom-buttons">
-            <el-button type="success" @click="handleAdd">新增未登记资产</el-button>
-            <el-button type="primary" @click="handleBatchImport">批量导入</el-button>
+            <el-button v-if="canMaintainUnregistered" type="success" @click="handleAdd"
+              >新增未登记资产</el-button
+            >
+            <el-button v-if="canMaintainUnregistered" type="primary" @click="handleBatchImport"
+              >批量导入</el-button
+            >
             <el-button type="primary" @click="handleExportExcel">导出Excel</el-button>
-            <!-- 批量删除按钮：当选中数据时可用 -->
+            <!-- 批量删除按钮：当选中数据时可用（BF-251：维护权限门槛，dept_manager 403 不显示） -->
             <el-button
+              v-if="canMaintainUnregistered"
               type="danger"
               :disabled="slotProps.selectedRows?.length === 0"
               :loading="isBatchDeleting"
@@ -108,12 +113,17 @@
 defineOptions({ name: 'UnregisteredAssetDetails' })
 
 // ===== 导入顺序：Vue 核心 → 第三方库 → @/ 内部模块 =====
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import SmartListContainer from '@/components/commoncomponents/SmartListContainer.vue'
 import CommonList from '@/components/commoncomponents/CommonList.vue'
-import { unregisteredAssetColumns as columns } from './unregisteredAssetDetails.columns'
+import { unregisteredAssetColumns as rawColumns } from './unregisteredAssetDetails.columns'
+import {
+  usePurchasePriceVisibility,
+  filterPurchasePriceColumns,
+} from '@/composables/usePurchasePriceVisibility'
+import { usePermission } from '@/composables/usePermission'
 import { useSmartListConfig } from '@/composables/useSmartListConfig'
 import type { ColumnConfig } from '@/utils/excelExporter'
 import { exportToExcel } from '@/utils/excelExporter'
@@ -135,6 +145,18 @@ import { useEntityBatchDelete } from '@/composables/useEntityBatchDelete'
 const unregisteredAssetStore = useUnregisteredAssetStore()
 const route = useRoute()
 const router = useRouter()
+
+// ===== BF-251：采购单价可见性 + 未登记资产维护权限 =====
+const { canViewPurchasePrice } = usePurchasePriceVisibility()
+const { canMaintainUnregistered } = usePermission()
+
+/** 列表列：非 system_admin 剔除采购单价面列（estimated_value，BF-251 口径①扩展） */
+const columns = computed(() => filterPurchasePriceColumns(rawColumns, canViewPurchasePrice.value))
+
+/** 导出当前页列：与列表列同口径过滤（静态 exportColumns 不改，消费处过滤） */
+const exportColumnsFiltered = computed(() =>
+  filterPurchasePriceColumns(exportColumns, canViewPurchasePrice.value),
+)
 
 /**
  * SmartListContainer 组件引用
@@ -342,7 +364,7 @@ const handleExportExcel = async () => {
   if (range === 'current') {
     await exportToExcel({
       data: unregisteredAssetStore.list,
-      columns: exportColumns,
+      columns: exportColumnsFiltered.value,
       fileName: `未登记资产列表_当前页面_${unregisteredAssetStore.list.length}条.xlsx`,
       sheetName: '未登记资产列表',
       confirmMessage: `确定要导出 ${unregisteredAssetStore.list.length} 条未登记资产数据吗？`,

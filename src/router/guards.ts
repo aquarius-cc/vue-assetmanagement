@@ -44,9 +44,19 @@ export const roleWhitelist: Record<string, string[]> = {
   // 报废审批：部门经理及以上
   '/main/damagedassetdetails': [ROLE_CODES.SYSTEM_ADMIN, ROLE_CODES.DEPT_MANAGER],
   '/main/damagedassetbasicdetails': [ROLE_CODES.SYSTEM_ADMIN, ROLE_CODES.DEPT_MANAGER],
-  // 未登记资产：部门经理及以上
-  '/main/unregisteredassetdetails': [ROLE_CODES.SYSTEM_ADMIN, ROLE_CODES.DEPT_MANAGER],
-  '/main/unregisteredassetbasicdetails': [ROLE_CODES.SYSTEM_ADMIN, ROLE_CODES.DEPT_MANAGER],
+  // 未登记资产：BF-251 方案 A——查看/维护开放至资产管理员及以上（对齐后端 §4.5
+  // list/retrieve IsAssetAdminOrAbove）；审批动作仍限 dept_manager+（前端按钮级
+  // canHandleUnregistered 门控，路由前缀不单独承载审批语义）。
+  '/main/unregisteredassetdetails': [
+    ROLE_CODES.SYSTEM_ADMIN,
+    ROLE_CODES.DEPT_MANAGER,
+    ROLE_CODES.ASSET_ADMIN,
+  ],
+  '/main/unregisteredassetbasicdetails': [
+    ROLE_CODES.SYSTEM_ADMIN,
+    ROLE_CODES.DEPT_MANAGER,
+    ROLE_CODES.ASSET_ADMIN,
+  ],
   // 审计日志：审计员或管理员
   '/main/auditlogdetails': [ROLE_CODES.SYSTEM_ADMIN, ROLE_CODES.AUDITOR],
 }
