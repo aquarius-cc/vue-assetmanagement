@@ -39,6 +39,12 @@ export interface UseAssetLifecycleActionsParams<T> {
   refresh?: () => Promise<void>
   /** 可选：批量删除后清空选择状态 */
   clearSelection?: () => void
+  /**
+   * [BF-262] 可选：当前筛选参数取参单源（导出透传用）。
+   * 由调用方传入 ``() => smartListRef.value?.getCurrentFilterParams() ?? {}``，
+   * composable 内部不直接依赖具体容器实现（保持本模块可测试性）。
+   */
+  getFilterParams?: () => Record<string, string>
 }
 
 /** composable 返回值 */
@@ -56,7 +62,7 @@ export interface UseAssetLifecycleActionsReturn {
 export function useAssetLifecycleActions<T>(
   params: UseAssetLifecycleActionsParams<T>,
 ): UseAssetLifecycleActionsReturn {
-  const { store, entityName, fetchExport, refresh, clearSelection } = params
+  const { store, entityName, fetchExport, refresh, clearSelection, getFilterParams } = params
   const { exportFromServer } = useServerExcelExport()
 
   const handleDelete = (row: Record<string, unknown>) => {
@@ -98,12 +104,14 @@ export function useAssetLifecycleActions<T>(
   /**
    * 服务端导出（BF-092/I-1）
    * 由 useServerExcelExport 统一处理：空数据拦截 → 大数据确认 → 上限预判 → 下载。
+   * [BF-262] 透传当前筛选参数（getFilterParams 单源，缺省空对象保持向后兼容）。
    */
   const handleExportExcel = async () => {
     await exportFromServer({
       entityName,
       totalCount: store.pagination.total,
       fetchExport,
+      params: getFilterParams?.() ?? {},
     })
   }
 

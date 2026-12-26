@@ -111,6 +111,8 @@ const { handleDelete, handleBatchDelete, handleExportExcel, isBatchDeleting } =
     clearSelection: () => {
       smartListRef.value?.clearSelection()
     },
+    // [BF-262] 导出当前筛选结果：透传列表当前生效筛选参数（与搜索态分流同口径）
+    getFilterParams: () => smartListRef.value?.getCurrentFilterParams() ?? {},
   })
 </script>
 

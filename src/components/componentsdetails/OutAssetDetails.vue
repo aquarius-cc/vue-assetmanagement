@@ -366,7 +366,8 @@ const handleExportExcel = async () => {
       entityName: '出库资产',
       totalCount: outAssetStore.pagination.total,
       fetchExport: (params) => outAssetExportExcel(params),
-      params: {},
+      // [BF-262] 导出当前筛选结果：透传列表当前生效筛选参数（与搜索态分流同口径）
+      params: smartListRef.value?.getCurrentFilterParams() ?? {},
     })
   }
 }

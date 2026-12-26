@@ -143,6 +143,24 @@ export function usePaginationSearch<T>(config: PaginationSearchConfig<T>) {
   // searchParams 与 search 互斥由入口保证：performSearch 清参、performSearchWithParams 全量覆写。
   const hasParamsSearch = () => Object.values(searchParams.value).some((v) => v && v.trim())
 
+  /**
+   * [BF-262] 当前生效的**筛选参数**单源（导出透传用，与搜索态分流同口径）。
+   *
+   * 合并规则与 ``runActiveSearch`` 一致：多参数态取 ``searchParams``（含 keyword 键
+   * 时一并带出，performSearchWithParams :174-175 已把 keyword 写入两处）；否则
+   * 关键词态取 ``search`` 并以 ``keyword`` 键承载。空串/空白值剔除（与后端
+   * ``_exact_filter_args`` 的「空串视为未传」口径对齐，asset_grouped_selector.py:177-181）。
+   * 只读、不触发请求——供「导出当前筛选结果」取参与列表当前展示集对称。
+   */
+  const getCurrentFilterParams = (): Record<string, string> => {
+    const out: Record<string, string> = {}
+    const source = hasParamsSearch() ? searchParams.value : { keyword: search.value }
+    for (const [key, value] of Object.entries(source)) {
+      if (value && value.trim()) out[key] = value
+    }
+    return out
+  }
+
   const runActiveSearch = async () => {
     if (hasParamsSearch()) {
       await performSearchWithParams({ ...searchParams.value })
@@ -249,6 +267,7 @@ export function usePaginationSearch<T>(config: PaginationSearchConfig<T>) {
     pageSize,
     search,
     searchParams,
+    getCurrentFilterParams,
     total,
     isSearching,
     tableData,

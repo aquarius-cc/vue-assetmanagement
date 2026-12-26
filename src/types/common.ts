@@ -160,6 +160,12 @@ export interface SmartListContainerExpose<T = unknown> {
   searchWithReset: (params: Record<string, string>) => Promise<void>
 
   /**
+   * [BF-262] 当前生效的筛选参数（导出透传用，只读不触发请求）。
+   * 合并规则与搜索态分流同口径：多参数态取 searchParams，否则关键词态取 search。
+   */
+  getCurrentFilterParams: () => Record<string, string>
+
+  /**
    * 当前页码（响应式）
    */
   currentPage: Ref<number>

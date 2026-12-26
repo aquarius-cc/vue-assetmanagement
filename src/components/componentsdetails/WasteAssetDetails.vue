@@ -17,6 +17,7 @@
     -->
     <div class="table-container">
       <SmartListContainer
+        ref="smartListRef"
         :store-config="storeConfig"
         :auto-load="true"
         :initial-page="1"
@@ -81,6 +82,7 @@ import { ElMessageBox } from 'element-plus'
 import SmartListContainer from '@/components/commoncomponents/SmartListContainer.vue'
 import CommonList from '@/components/commoncomponents/CommonList.vue'
 import type { TableColumn } from '@/types/list'
+import type { SmartListContainerExpose } from '@/types/common'
 import { useSmartListConfig } from '@/composables/useSmartListConfig'
 import type { ColumnConfig } from '@/utils/excelExporter'
 import { exportToExcel } from '@/utils/excelExporter'
@@ -99,6 +101,8 @@ const router = useRouter()
  * 用于控制子路由遮罩层的显示
  */
 const isChildRouteActive = ref(false)
+// [BF-262] 导出当前筛选结果取参单源（SmartListContainer.getCurrentFilterParams）
+const smartListRef = ref<SmartListContainerExpose | null>(null)
 
 // ===== 表格列配置 =====
 /**
@@ -224,7 +228,8 @@ const handleExportExcel = async () => {
       entityName: '已报废资产',
       totalCount: wasteAssetStore.pagination.total,
       fetchExport: (params) => wasteAssetExportExcel(params),
-      params: {},
+      // [BF-262] 导出当前筛选结果：透传列表当前生效筛选参数（与搜索态分流同口径）
+      params: smartListRef.value?.getCurrentFilterParams() ?? {},
     })
   }
 }

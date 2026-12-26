@@ -420,12 +420,17 @@ const handleExportExcel = async () => {
 
   if (range === 'all') {
     // P2-04: 「导出全部」迁服务端流式导出(修复 page_size=total 被 MAX_PAGE_SIZE=100 截断)。
-    // 后端 get_export_queryset 写死 approval_status=pending，与页面口径一致，params 无需再传。
+    // [BF-262] 后端已统一 opt-in：pending 收窄在 _export_base_queryset 最内层（P2-04 不变量），
+    // 筛选由共享 FilteredExportMixin 叠加——故前端须透传当前搜索词与 approval_status=pending，
+    // 与页面口径（pending ∧ search）对齐；原「后端写死 pending，params 无需再传」注释随方案 B 作废。
     await exportFromServer({
       entityName: '待报废资产',
       totalCount: damagedAssetStore.pagination.total,
       fetchExport: (params) => damagedAssetExportExcel(params),
-      params: {},
+      params: {
+        ...smartListRef.value?.getCurrentFilterParams(),
+        approval_status: 'pending',
+      },
     })
   }
 }

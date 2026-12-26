@@ -518,11 +518,16 @@ const handleExportExcel = async () => {
   }
 
   if (range === 'all') {
+    // [BF-262] 导出当前筛选结果：分组模式透传 lastGroupedFilters（toGroupedFilters 单源，
+    // asset_contract 已映射为 contract_code，禁第二份字面量）；平铺模式透传列表当前
+    // 生效筛选参数（getCurrentFilterParams，与搜索态分流同口径）。
     await exportFromServer({
       entityName: '资产',
       totalCount: assetStore.pagination.total,
       fetchExport: (params) => assetExportExcel(params),
-      params: {},
+      params: props.enableGrouping
+        ? { ...lastGroupedFilters.value }
+        : { ...smartListRef.value?.getCurrentFilterParams() },
     })
   }
 }

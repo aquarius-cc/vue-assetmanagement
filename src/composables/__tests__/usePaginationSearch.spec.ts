@@ -444,6 +444,57 @@ describe('usePaginationSearch', () => {
     })
   })
 
+  // [BF-262] 导出当前筛选结果取参单源（与搜索态分流同口径；导出透传的机器可判锚）
+  describe('getCurrentFilterParams', () => {
+    it('初始无搜索态返回空对象', () => {
+      const { getCurrentFilterParams } = usePaginationSearch({ store: mockStore })
+      expect(getCurrentFilterParams()).toEqual({})
+    })
+
+    it('多参数态取 searchParams 全量（含 keyword 键一并带出）', async () => {
+      const { performSearchWithParams, getCurrentFilterParams } = usePaginationSearch({
+        store: mockStore,
+        search: {
+          performSearch: vi.fn(),
+          performSearchWithParams: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+        },
+      })
+      await performSearchWithParams({ keyword: '张三', department_code: 'DEPT-F1' })
+      expect(getCurrentFilterParams()).toEqual({ keyword: '张三', department_code: 'DEPT-F1' })
+    })
+
+    it('关键词态以 keyword 键承载搜索词', async () => {
+      const { performSearch, getCurrentFilterParams } = usePaginationSearch({
+        store: mockStore,
+        search: { performSearch: vi.fn().mockResolvedValue({ count: 0, results: [] }) },
+      })
+      await performSearch('显示器')
+      expect(getCurrentFilterParams()).toEqual({ keyword: '显示器' })
+    })
+
+    it('空白值剔除（与后端 _exact_filter_args「空串视为未传」口径对齐）', async () => {
+      const { performSearchWithParams, getCurrentFilterParams } = usePaginationSearch({
+        store: mockStore,
+        search: {
+          performSearch: vi.fn(),
+          performSearchWithParams: vi.fn().mockResolvedValue({ count: 0, results: [] }),
+        },
+      })
+      // performSearchWithParams 会把空白 keyword 写入 searchParams（:174-175），
+      // 取参时须剔除——否则导出带 ?keyword= 空串被后端当「未传」尚可，
+      // 但带真实筛选键时空白值会污染下游口径。
+      await performSearchWithParams({ keyword: '   ', status: 'active' })
+      expect(getCurrentFilterParams()).toEqual({ status: 'active' })
+    })
+
+    it('只读不触发请求（取参无副作用）', () => {
+      const { getCurrentFilterParams } = usePaginationSearch({ store: mockStore })
+      getCurrentFilterParams()
+      getCurrentFilterParams()
+      expect(mockStore.getList).not.toHaveBeenCalled()
+    })
+  })
+
   describe('storeLoading', () => {
     it('exposes store loading state', () => {
       mockStore.loading = computed(() => true)

@@ -84,4 +84,23 @@ describe('assetGroupedFilters', () => {
     const ui = { asset_name: '显示器', asset_contract: 'HT1', asset_code: 'ZC001' }
     expect(fromGroupedFilters(toGroupedFilters(ui))).toEqual(ui)
   })
+
+  // ===== BF-262 export 侧键集等值护栏（四方同步之第三/四方）=====
+  // 后端孪生：test_export_filterset_covers_summary_keys（asset_grouped_children_view
+  // 的 TestChildrenFilters）。导出端点消费 SUMMARY_FILTER_PATHS 全集 10 键（含
+  // contract_code），而组内明细白名单为 9 键（R-1 去 contract_code）——二者差集
+  // 恰为 {contract_code}，静态钉死防「明细扩键忘导出缩键」或反向漂移。
+  // 刻意不 import 后端常量（跨仓不可达），与 BACKEND_PASS_THROUGH_KEYS 同型静态孪生。
+  it('export 键集 = 明细白名单 9 键 + contract_code（SUMMARY_FILTER_PATHS 10 键口径）', () => {
+    const BACKEND_SUMMARY_KEYS = [...BACKEND_PASS_THROUGH_KEYS, 'contract_code'].sort()
+    expect(BACKEND_SUMMARY_KEYS).toHaveLength(10)
+    // 差集恰为 contract_code：导出比明细多消费的唯一键（R-1 只约束组内明细端点）
+    const extra = BACKEND_SUMMARY_KEYS.filter(
+      (key) =>
+        !GROUPED_PASS_THROUGH_KEYS.includes(key as (typeof GROUPED_PASS_THROUGH_KEYS)[number]),
+    )
+    expect(extra).toEqual(['contract_code'])
+    // no_contract 仍不入任何透传面（汇总哨兵键，导出侧经 Selector 消费但无 SearchBar 键）
+    expect(BACKEND_SUMMARY_KEYS).not.toContain('no_contract')
+  })
 })
