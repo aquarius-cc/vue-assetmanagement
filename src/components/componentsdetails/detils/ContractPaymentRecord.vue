@@ -146,6 +146,9 @@ import { addPaymentRecord, deletePaymentRecord, approvePaymentRecord } from '@/s
 import { PaymentStatus, type Contract, type PaymentRecord } from '@/types/contract'
 import { getErrorMessage } from '@/utils/errorHandler'
 import { formatPriceWithThousands as formatPrice } from '@/utils/Format'
+// 【BF-261 3-5-1】付款进度纯函数单源（DR-4）：分母反解 amount_paid + amount_unpaid，
+// 与后端结算三态口径一致（calculate_amount_unpaid 恒等式），不重实现结算三态
+import { calcPaymentPercentage } from '@/utils/paymentProgress'
 import {
   getPaymentStatusText,
   getPaymentStatusTagType,
@@ -205,8 +208,10 @@ const activePayments = computed(() => {
 })
 
 const paymentPercentage = computed(() => {
-  if (contractAmount.value <= 0) return 0
-  return Math.min((totalPaid.value / contractAmount.value) * 100, 100)
+  // 【BF-261 3-5-1】分母反解 amount_paid + amount_unpaid（后端恒等式单源对齐，DR-4）——
+  // 原实现用 contract_amount 与后端结算三态口径不一致；反解后结算三态自动切换分母、
+  // 超付/无上限/小数精度边界由 paymentProgress 纯函数统一覆盖（不重实现结算三态）
+  return calcPaymentPercentage(props.contract.amount_paid, props.contract.amount_unpaid)
 })
 
 // 方法

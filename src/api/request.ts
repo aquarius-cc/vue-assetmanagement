@@ -263,6 +263,11 @@ const extractTopLevelMsg = (obj: Record<string, unknown> | null): unknown =>
 function pickErrorMessage(data: unknown): string {
   const obj = data as Record<string, unknown> | null
   const msg = extractTopLevelMsg(obj)
+  // 【BF-261 1-4 处置说明（有意设计，不改逻辑）】此分支为 DRF 校验失败默认占位文案
+  // （detail 恒为「参数验证失败」）的结构判别器——意图是防占位文案抢占字段级错误，
+  // 非业务 message 字面值匹配（B1 禁的是后者）。行为被 request.responseHandler.spec.ts
+  // 6 用例锁定（有字段错误→显示字段错误；无字段错误→回退消息本身）。auth.ts:56 同型
+  // 判别属 BF-249 已收口第 4 实现。详见活账本 BF-261「有意设计」登记。
   if (typeof msg === 'string' && msg !== '参数验证失败') return msg
 
   const fieldErrors = formatFieldErrors(obj?.data)
