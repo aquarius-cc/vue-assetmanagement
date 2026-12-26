@@ -352,6 +352,36 @@ export interface AssetQueryParams {
   [key: string]: string | number | boolean | null | undefined
 }
 
+/**
+ * 可用资产查询参数接口（对齐后端 search_available 6 个运行时消费键）
+ *
+ * 【BF-261 5-9】单源派生自后端 `build_search_available_schema()` 白名单
+ * （asset_action_schemas.py）与 `_asset_search_mixin.py:92-97` 运行时消费键：
+ * asset_code / asset_name / asset_specification / asset_brand /
+ * asset_contract_code / asset_contract_name。此前前端类型仅 page/page_size，
+ * 窄于运行时（DR-1 声明失真）。索引签名兼容 useExportableAssets 的 extraParams 透传。
+ */
+export interface SearchAvailableAssetsParams {
+  /** 页码 */
+  page?: number
+  /** 每页条数 */
+  page_size?: number
+  /** 资产编码（精确） */
+  asset_code?: string
+  /** 资产名称（模糊） */
+  asset_name?: string
+  /** 资产规格（模糊） */
+  asset_specification?: string
+  /** 资产品牌（模糊） */
+  asset_brand?: string
+  /** 合同编码（精确） */
+  asset_contract_code?: string
+  /** 合同名称（模糊） */
+  asset_contract_name?: string
+  /** 索引签名（对齐 AssetQueryParams；useExportableAssets extraParams 透传需 Record） */
+  [key: string]: string | number | boolean | null | undefined
+}
+
 // ==================== 响应接口 ====================
 
 /**

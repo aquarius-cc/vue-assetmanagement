@@ -41,6 +41,7 @@ import type {
   AssetGroupedListResponse,
   AssetGroupChildListResponse,
   AssetTimelineItem,
+  SearchAvailableAssetsParams,
 } from '@/types/asset'
 import type { Contract } from '@/types/contract'
 import type { BatchDeleteResult } from '@/stores/createEntityStore'
@@ -204,11 +205,13 @@ export const assetAPI = {
   /**
    * 获取可用资产（状态为 in_store）
    * GET /api/assets/assets/search_available/
+   *
+   * 【BF-261 5-9】参数类型扩至后端 6 个运行时消费键（SearchAvailableAssetsParams，
+   * 单源派生自 build_search_available_schema() 白名单）；此前仅 page/page_size 窄于运行时。
    */
-  searchAvailableAssets: (params?: {
-    page?: number
-    page_size?: number
-  }): Promise<AssetListSimpleResponse> => {
+  searchAvailableAssets: (
+    params?: SearchAvailableAssetsParams,
+  ): Promise<AssetListSimpleResponse> => {
     return unwrapResponse(
       request.get<AssetListSimpleResponse>('/assets/assets/search_available/', params),
     )
