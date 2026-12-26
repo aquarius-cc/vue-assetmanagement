@@ -458,4 +458,22 @@ describe('[批次 4/G1-1+G2-4] E-6 th/td 死规则清零 + 行底桥接单源 + 
       `--el-fill-color-blank 项目侧应零定义（G2-4 案 B）：${definers.join(', ')}`,
     ).toEqual([])
   })
+
+  // G2-6（ID-2 运行时裁决 2026-12-26）：暗色展开单元格白框根因 = EP
+  // --el-table-expanded-cell-bg-color 默认消费 fill-color-blank（var.scss:996、
+  // table.scss:104-105），项目三桥（hover/tr-bg/bg-color）未覆盖该项 → 暗色展开格
+  // rgb(255,255,255)。修法同构复用 --table-tr-bg（DR-1 不新增令牌），不覆盖 EP 全局
+  // blank（G2-3 不破）。运行时先红证据：readings-dev-before.json expand-grouped
+  // 明暗均 WHITE_BOX_EXPOSED。
+  it('G2-6：展开单元格底色桥接（--el-table-expanded-cell-bg-color → --table-tr-bg 单源，ID-2）', () => {
+    const bridge = read(BRIDGE_FILE)
+    // 全串与 :root/tr-bg 桥（TR_BG_BRIDGE_DECL）逐字同构，仅变量名换 expanded-cell
+    const EXPANDED_BRIDGE_DECL =
+      '--el-table-expanded-cell-bg-color: var(--table-tr-bg, var(--el-fill-color-blank));'
+    expect(count(bridge, EXPANDED_BRIDGE_DECL), 'element-variables.scss 应含展开格桥接全串').toBe(1)
+    // fallback 与 variables.css 令牌派生源逐字一致——令牌链断裂时降级回 EP 官方 blank
+    expect(
+      count(read('src/styles/variables.css'), `${TR_BG_TOKEN}: var(--el-fill-color-blank);`),
+    ).toBe(1)
+  })
 })

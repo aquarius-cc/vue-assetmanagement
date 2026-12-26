@@ -24,4 +24,11 @@ body .el-table {
      tableTokens.spec.ts E-6。 */
   --el-table-tr-bg-color: var(--table-tr-bg, var(--el-fill-color-blank));
   --el-table-bg-color: var(--table-tr-bg, var(--el-fill-color-blank));
+
+  /* 展开格底色同源桥（ID-2，2026-12-26）：EP --el-table-expanded-cell-bg-color 默认消费
+     fill-color-blank（var.scss:996、table.scss:104-105），项目三桥未覆盖 → 暗色展开格
+     rgb(255,255,255) 白框（运行时先红证据 readings-dev-before.json expand-grouped
+     WHITE_BOX_EXPOSED）。复用 --table-tr-bg（DR-1 不新增令牌），不覆盖 EP 全局 blank
+     （G2-3 不破）。断言见 tableTokens.spec.ts G2-6。 */
+  --el-table-expanded-cell-bg-color: var(--table-tr-bg, var(--el-fill-color-blank));
 }
