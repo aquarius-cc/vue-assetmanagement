@@ -18,6 +18,7 @@ import type {
   AssetTypeDistributionItem,
 } from '@/types/dashboard'
 import { logError } from '@/utils/logger'
+import { createRequestSequence } from '@/utils/requestSequence'
 import {
   getStatusColor as getStatusColorFromMapping,
   ASSET_STATUS_CHART_COLORS,
@@ -57,8 +58,8 @@ export const useDashboardStore = defineStore('dashboard', () => {
   const expiringLoading = ref(false)
   const maintenanceLoading = ref(false)
 
-  // [M-10] 竞态保护：trend 请求计数器，仅最后一次请求结果生效
-  let trendRequestId = 0
+  // [M-10] 竞态保护：trend 请求序号守卫，仅最后一次请求结果生效（C-21 补漏迁移至单源）
+  const trendSeq = createRequestSequence()
 
   // 状态 - 最后更新时间
   // [MR-10] lastUpdateTime 已删除 — 仅与旧 stats 关联，overviewLastUpdateTime 独立保留
@@ -248,24 +249,24 @@ export const useDashboardStore = defineStore('dashboard', () => {
    */
   const fetchAssetTrend = async (params?: { start_date?: string; end_date?: string }) => {
     trendLoading.value = true
-    const requestId = ++trendRequestId
+    const requestId = trendSeq.next()
     try {
       const data = await dashboardAPI.getAssetTrend(params)
       // 仅最后一次请求的结果生效，丢弃过期响应
-      if (requestId === trendRequestId) {
+      if (trendSeq.isCurrent(requestId)) {
         assetTrend.value = data
       }
       return data
     } catch (error) {
       // 仅最新请求的错误才展示，过期请求的错误静默丢弃
-      if (requestId === trendRequestId) {
+      if (trendSeq.isCurrent(requestId)) {
         logError('stores/dashboard', '获取资产趋势数据失败', error)
         notifyCallerError(error, '获取资产趋势数据失败')
       }
       throw error
     } finally {
       // 仅最新请求才清除 loading，避免中间态闪烁
-      if (requestId === trendRequestId) {
+      if (trendSeq.isCurrent(requestId)) {
         trendLoading.value = false
       }
     }

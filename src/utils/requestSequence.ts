@@ -13,6 +13,7 @@
  *   - stores/notificationStore（[M-32]）
  *   - stores/createEntityStore（[I-8] 工厂级 + silent 豁免）
  *   - stores/auditLogStore（[M-17]）
+ *   - stores/dashboard（[M-10] C-21 补漏迁移，2026-12-27）
  * @dependsOn
  *   - 无外部依赖
  * @description

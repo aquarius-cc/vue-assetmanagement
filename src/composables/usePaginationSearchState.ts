@@ -58,7 +58,7 @@ export function usePaginationSearchState<T>(options: SearchStateOptions<T>) {
   const searchTotal = ref(0)
   const searchParams = ref<Record<string, string>>({})
 
-  // [I-8] 搜索竞态守卫：仅最新请求的响应可写状态（范式同 dashboard.ts trendRequestId）
+  // [I-8] 搜索竞态守卫：仅最新请求的响应可写状态（范式同 createRequestSequence 单源）
   const searchSeq = createRequestSequence()
 
   /** 获取当前页码的读写代理 */

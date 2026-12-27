@@ -72,7 +72,7 @@ export function usePagedList<TItem>(options: PagedListOptions<TItem>): PagedList
   let lastExtraParams: Record<string, unknown> = {}
 
   // [M-14] 请求序号：仅最新请求的响应写入状态，丢弃慢响应防止覆盖新数据
-  // 范式同 createEntityStore listRequestSeq / dashboard trendRequestId
+  // 范式同 createRequestSequence（utils/requestSequence 单源）
   const listRequestSeq = createRequestSequence()
 
   // [AUD-48] 回滚锚：最近一次成功加载的页码；新搜索前重置为 1（失败回 1 而非旧页）

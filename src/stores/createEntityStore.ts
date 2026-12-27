@@ -111,7 +111,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
     const loadingCount = ref(0)
 
     // [I-8] getList 请求序号：仅最新请求的响应写入状态，丢弃慢响应防止覆盖新数据
-    // 范式来源：stores/dashboard.ts trendRequestId（[M-10] 竞态保护同款）
+    // 范式来源：createRequestSequence（utils/requestSequence 单源，[M-10] 竞态保护同款）
     const listRequestSeq = createRequestSequence()
 
     // ✅ 确保 pagination 正确初始化为 Ref<P>
@@ -226,7 +226,7 @@ export function createEntityStore<T extends object, Q extends PaginationQuery = 
           const { normalizedParams, requestedPage, requestedPageSize } =
             normalizePaginationParams(queryParams)
 
-          // ✅ 步骤2：调用 API（[I-8] seq 竞态守卫，范式同 dashboard.ts trendRequestId）
+          // ✅ 步骤2：调用 API（[I-8] seq 竞态守卫，范式同 createRequestSequence 单源）
           // BF-138 #2：silent 豁免 seq——silent 不回写任何状态（effectiveSync 恒 false），
           // 守卫对其零收益，且共享序会与 list 通道互作废（跨通道作废 → 调用方 ?? [] 假空）
           const seq = options?.silent ? null : listRequestSeq.next()
