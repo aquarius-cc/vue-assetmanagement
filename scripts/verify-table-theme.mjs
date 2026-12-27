@@ -250,7 +250,7 @@ async function processItem(item, theme) {
     
     // 特殊处理：expand 项需点击展开图标
     else if (type === 'expand') {
-      await setTheme('dark') // 强制暗色（ID-2 只在暗色暴露）
+
       
       // setTheme 含 reload，分组数据异步加载——先等汇总行渲染（≤15s），
       // 否则 reload 后立即 count() 会因数据未到位误判 NO_EXPAND_ICON（实测时序陷阱）
@@ -272,19 +272,14 @@ async function processItem(item, theme) {
       
       // 清悬停（EP table.scss:113 expanded-cell:hover transparent!important）
       await page.mouse.move(0, 0)
-      await page.waitForTimeout(120)
       
-      const expandBg = await expandedCell.evaluate(el => getComputedStyle(el).backgroundColor)
+      // settle 轮询读 expandBg（与 hover 项同源，消除主题切换/过渡动画时序竞态；settleMs 对 expand 无判定语义，维持 null）
+      const { bg: expandBg } = await waitForStableBg(expandedCell)
       result.expandBg = expandBg
       
       // 截图留证
       await page.screenshot({ path: resolve(outDir, `${mode}-${theme}-${id}.png`) })
       
-      // 检查是否白框暴露（期望暗色行底 rgb(29,30,31)，白框则 rgb(255,255,255)）
-      if (expandBg === 'rgb(255, 255, 255)') {
-        result.status = 'WHITE_BOX_EXPOSED'
-        result.error = 'ID-2 白框暴露：展开单元格底色为 rgb(255,255,255) 而非期望 rgb(29,30,31)'
-      }
     }
     
     // 标准 hover 项（含 fixed 列）
@@ -324,21 +319,19 @@ async function processItem(item, theme) {
     }
     
     // 校验期望值
-    // expand 项：独立按 expandBg 判定（ID-2 只读展开单元格底色，无 before/hover 语义）；
-    // 暗色期望行底 rgb(29,30,31)，白框 rgb(255,255,255) → WHITE_BOX_EXPOSED（先红证据）。
-    // 亮色展开格底 = blank 同源 #fff 属预期（桥接前亮暗同值），仅记录不判红。
+    // expand 项：按真实主题严格校验 expandBg（期望 == EXPECT[theme].before，亮 #fff / 暗 #1d1e1f）；
+    // 白框判定仅暗色主题成立——亮色白底系 blank 同源预期色，非缺陷（旧探针在此误报）。
     if (type === 'expand') {
-      const expectedExpandBg = theme === 'dark' ? 'rgb(29, 30, 31)' : null
-      if (theme === 'dark') {
-        if (result.expandBg === 'rgb(255, 255, 255)') {
+      const expectedExpandBg = EXPECT[theme].before
+      if (result.expandBg !== expectedExpandBg) {
+        if (theme === 'dark' && result.expandBg === 'rgb(255, 255, 255)') {
           result.status = 'WHITE_BOX_EXPOSED'
           result.error = 'ID-2 白框暴露：暗色展开单元格底色 rgb(255,255,255) 而非期望行底 rgb(29,30,31)'
-        } else if (result.expandBg !== expectedExpandBg) {
+        } else {
           result.status = 'MISMATCH'
-          result.error = `展开格底色异常：${result.expandBg}（既非白框也非期望行底 rgb(29,30,31)）`
+          result.error = `展开格底色不符：${result.expandBg}（期望 ${expectedExpandBg}）`
         }
       }
-      // 亮色 expand 项：仅记录 expandBg，不判红（before/hover 对 expand 无意义）
       return result
     }
 
