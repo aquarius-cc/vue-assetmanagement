@@ -463,9 +463,19 @@ describe('usePaginationSearch', () => {
       expect(getCurrentFilterParams()).toEqual({ keyword: '张三', department_code: 'DEPT-F1' })
     })
 
-    it('关键词态以 keyword 键承载搜索词', async () => {
+    it('关键词态默认以 search 键承载搜索词（对齐 DRF SearchFilter）', async () => {
       const { performSearch, getCurrentFilterParams } = usePaginationSearch({
         store: mockStore,
+        search: { performSearch: vi.fn().mockResolvedValue({ count: 0, results: [] }) },
+      })
+      await performSearch('显示器')
+      expect(getCurrentFilterParams()).toEqual({ search: '显示器' })
+    })
+
+    it('关键词态显式 searchParamName 时以该键承载搜索词（BF-268 资产平铺/出库记录）', async () => {
+      const { performSearch, getCurrentFilterParams } = usePaginationSearch({
+        store: mockStore,
+        searchParamName: 'keyword',
         search: { performSearch: vi.fn().mockResolvedValue({ count: 0, results: [] }) },
       })
       await performSearch('显示器')

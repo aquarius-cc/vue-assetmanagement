@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { reactive } from 'vue'
 import { useSmartListConfig, type SmartListConfigOptions } from '../useSmartListConfig'
+import { usePaginationSearch } from '../usePaginationSearch'
 
 interface TestItem {
   id: number
@@ -175,6 +176,47 @@ describe('useSmartListConfig', () => {
 
       expect(store.getList).not.toHaveBeenCalled()
       expect(result).toEqual({ count: 8, results: [{ id: 7 }] })
+    })
+  })
+
+  // [BF-268] 行为级对称断言：列表搜索键 == 导出取参关键词态键（消费真实 config 经
+  // usePaginationSearch 行为链产出，不读 config.searchParamName 字段本身——防同义反复）。
+  // 期望侧写字面量契约键（后端消费键），观察侧取 store.getList 实收参数键与
+  // getCurrentFilterParams() 返回键。
+  describe('列表搜索键 == 导出取参键（BF-268 对称护栏）', () => {
+    it('默认配置：列表搜索与导出取参均以 search 键承载', async () => {
+      const store = makeStore()
+      store.getList.mockResolvedValue([])
+      const { config } = useConfig(store)
+      const { performSearch, getCurrentFilterParams } = usePaginationSearch(config)
+
+      await performSearch('kw', 1, 20)
+
+      // 观察侧 1：store.getList 实收参数的搜索键
+      const listCallKey = Object.keys(store.getList.mock.calls[0][0]).find(
+        (k) => !['page', 'page_size'].includes(k),
+      )
+      expect(listCallKey).toBe('search')
+      // 观察侧 2：getCurrentFilterParams() 返回键
+      expect(Object.keys(getCurrentFilterParams())).toEqual(['search'])
+      // 两侧同键
+      expect(Object.keys(getCurrentFilterParams())).toContain(listCallKey as string)
+    })
+
+    it('显式 searchParamName=keyword：列表搜索与导出取参均以 keyword 键承载', async () => {
+      const store = makeStore()
+      store.getList.mockResolvedValue([])
+      const { config } = useConfig(store, { searchParamName: 'keyword' })
+      const { performSearch, getCurrentFilterParams } = usePaginationSearch(config)
+
+      await performSearch('kw', 1, 20)
+
+      const listCallKey = Object.keys(store.getList.mock.calls[0][0]).find(
+        (k) => !['page', 'page_size'].includes(k),
+      )
+      expect(listCallKey).toBe('keyword')
+      expect(Object.keys(getCurrentFilterParams())).toEqual(['keyword'])
+      expect(Object.keys(getCurrentFilterParams())).toContain(listCallKey as string)
     })
   })
 })

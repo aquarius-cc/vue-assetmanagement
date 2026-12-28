@@ -225,7 +225,7 @@ const handleExport = async () => {
       '导出范围',
       {
         confirmButtonText: '导出当前页',
-        cancelButtonText: '导出全部',
+        cancelButtonText: '导出全部（当前筛选条件）',
         distinguishCancelAndClose: true,
       },
     )

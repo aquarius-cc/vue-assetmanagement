@@ -42,6 +42,8 @@ interface SmartListConfigOptions<T> {
   messages?: Partial<{ loadFailed: string; searchFailed: string; invalidPage: string }>
   /** 可选：搜索时附加的额外参数 */
   searchExtraParams?: Record<string, string>
+  /** 可选：关键词态查询参数键名（列表搜索与导出取参单源，默认 'search'） */
+  searchParamName?: string
 }
 
 /**
@@ -62,6 +64,7 @@ export function useSmartListConfig<T>(options: SmartListConfigOptions<T>) {
     defaultPageSize = DEFAULT_PAGE_SIZE,
     messages: msgOverrides,
     searchExtraParams,
+    searchParamName = 'search',
   } = options
 
   const messages = {
@@ -116,7 +119,12 @@ export function useSmartListConfig<T>(options: SmartListConfigOptions<T>) {
     },
     search: {
       performSearch: async (keyword: string, page: number, page_size: number) => {
-        const params: PaginationQuery = { search: keyword, page, page_size, ...searchExtraParams }
+        const params: PaginationQuery = {
+          [searchParamName]: keyword,
+          page,
+          page_size,
+          ...searchExtraParams,
+        }
         if (customGetList) {
           const resp = await customGetList(params)
           return { count: resp.count, results: resp.results }
@@ -129,6 +137,7 @@ export function useSmartListConfig<T>(options: SmartListConfigOptions<T>) {
     },
     defaultPageSize,
     messages,
+    searchParamName,
   }
 
   return config

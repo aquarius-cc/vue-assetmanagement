@@ -57,6 +57,12 @@ export interface PaginationSearchConfig<T> {
   search?: SearchConfig<T>
   pageSizeOptions?: readonly number[]
   messages?: Partial<{ loadFailed?: string; searchFailed?: string; invalidPage?: string }>
+  /**
+   * [BF-268] 关键词态查询参数键名，列表搜索与导出取参共用（单源）。
+   * 默认 'search'（DRF SearchFilter 与 useSmartListConfig 口径）；
+   * 后端手读 ?keyword= 的页面（资产平铺、出库记录）显式设 'keyword'。
+   */
+  searchParamName?: string
 }
 
 interface PaginationRef {
@@ -68,7 +74,12 @@ interface PaginationRef {
 // ======================== 主 Composable ========================
 
 export function usePaginationSearch<T>(config: PaginationSearchConfig<T>) {
-  const { store, search: searchConfig, pageSizeOptions = PAGE_SIZE_OPTIONS } = config
+  const {
+    store,
+    search: searchConfig,
+    pageSizeOptions = PAGE_SIZE_OPTIONS,
+    searchParamName = 'search',
+  } = config
   const messages = {
     loadFailed: '加载数据失败',
     searchFailed: '搜索失败',
@@ -148,13 +159,14 @@ export function usePaginationSearch<T>(config: PaginationSearchConfig<T>) {
    *
    * 合并规则与 ``runActiveSearch`` 一致：多参数态取 ``searchParams``（含 keyword 键
    * 时一并带出，performSearchWithParams :174-175 已把 keyword 写入两处）；否则
-   * 关键词态取 ``search`` 并以 ``keyword`` 键承载。空串/空白值剔除（与后端
+   * 关键词态取 ``search`` 并以 ``searchParamName`` 键承载（与列表搜索键同源，默认
+   * 'search'）。空串/空白值剔除（与后端
    * ``_exact_filter_args`` 的「空串视为未传」口径对齐，asset_grouped_selector.py:177-181）。
    * 只读、不触发请求——供「导出当前筛选结果」取参与列表当前展示集对称。
    */
   const getCurrentFilterParams = (): Record<string, string> => {
     const out: Record<string, string> = {}
-    const source = hasParamsSearch() ? searchParams.value : { keyword: search.value }
+    const source = hasParamsSearch() ? searchParams.value : { [searchParamName]: search.value }
     for (const [key, value] of Object.entries(source)) {
       if (value && value.trim()) out[key] = value
     }

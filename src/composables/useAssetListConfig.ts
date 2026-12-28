@@ -183,6 +183,9 @@ export function useAssetListConfig(options: AssetListConfigOptions = {}) {
       },
     },
     defaultPageSize: DEFAULT_PAGE_SIZE,
+    // [BF-268] 资产平铺列表后端手读 ?keyword=（asset_view.py:151），
+    // 显式设 searchParamName 使列表搜索键与导出取参键对齐（默认 'search' 会失配）。
+    searchParamName: 'keyword',
     messages: {
       loadFailed: '加载资产列表失败',
       searchFailed: '搜索资产失败',

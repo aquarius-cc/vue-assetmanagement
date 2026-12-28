@@ -196,6 +196,9 @@ const columns: TableColumn[] = [
 const storeConfig = useSmartListConfig<OutAssetDetail>({
   store: outAssetStore,
   entityName: '出库记录',
+  // [BF-268] 出库记录后端手读 ?keyword=（out_asset_view.py:110，SearchFilter 无 search_fields），
+  // 显式设 searchParamName 一次同时修好列表搜索与导出取参对称（searchType 语义不动）。
+  searchParamName: 'keyword',
 })
 
 // ===== 路由监听：控制子路由遮罩 =====
@@ -337,7 +340,7 @@ const handleExportExcel = async () => {
       '导出范围',
       {
         confirmButtonText: '导出当前页',
-        cancelButtonText: '导出全部',
+        cancelButtonText: '导出全部（当前筛选条件）',
         distinguishCancelAndClose: true,
       },
     )
