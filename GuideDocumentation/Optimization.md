@@ -152,7 +152,7 @@
 | contract_price | DecimalField(10,2) | 是 | 合同金额 | ✅ 已存在 |
 | contract_supplier | CharField(100) | 是 | 合同供应商 | ✅ 已存在 |
 | contract_signing_date | DateField | 是 | 合同签订日期 | ✅ 已存在 |
-| contract_warranty_period | IntegerField | 否 | 保修期(年) | ✅ 已存在 |
+| contract_warranty_period | IntegerField | 否 | 保修期(年)；已废弃——运行时合同模型无此字段（BF-258） | ✅ 已存在 |
 | contract_preliminary_acceptance_date | DateField | 否 | 初验日期 | ✅ 已存在 |
 | contract_final_acceptance_date | DateField | 否 | 终验日期 | ✅ 已存在 |
 | contract_settlment_status | CharField(20) | 否 | 结算状态 | ✅ 已存在 |
