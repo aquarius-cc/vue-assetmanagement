@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, expectTypeOf } from 'vitest'
+import type { MarkReadResponse } from '@/types/notification'
 
 const { mockGet, mockPost, mockUnwrapResponse } = vi.hoisted(() => ({
   mockGet: vi.fn().mockResolvedValue({ code: 0, data: {}, message: '' }),
@@ -37,8 +38,15 @@ describe('notificationAPI', () => {
   })
 
   it('markRead calls POST /notifications/{id}/read/', async () => {
-    await notificationAPI.markRead(12)
+    // [BF-263] unwrap 后载荷为 data 的空 object {}（非 null）——后端
+    // success_response 缺省 data → {}，BF-264 基线直证；expectTypeOf 仅可读补充，
+    // 类型门禁实证以生产源码契约锁 MarkReadResponseContractCheck 的 type-check 为准
+    mockPost.mockResolvedValueOnce({ code: 0, data: {}, message: '已标记为已读' })
+    const result = await notificationAPI.markRead(12)
     expect(mockPost).toHaveBeenCalledWith('/notifications/12/read/')
+    expect(result).toEqual({})
+    expect(result).not.toBeNull()
+    expectTypeOf<MarkReadResponse>().toEqualTypeOf<Record<string, never>>()
   })
 
   it('markAllRead calls POST /notifications/read-all/', async () => {

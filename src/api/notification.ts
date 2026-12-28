@@ -50,8 +50,10 @@ export const notificationAPI = {
 
   /**
    * 标记单条通知为已读
+   * [BF-263] unwrap 后载荷为 data 的空 object {}（后端缺省 data → {}，BF-264 基线直证；
+   * 历史「端点 data 为 null」注释失真已订正）
    * @param notificationId 通知 ID
-   * @returns unwrap 后载荷（端点 data 为 null）
+   * @returns unwrap 后载荷（端点 data 为空 object {}）
    */
   markRead: (notificationId: number): Promise<MarkReadResponse> => {
     return unwrapResponse(post<MarkReadResponse>(`/notifications/${notificationId}/read/`))

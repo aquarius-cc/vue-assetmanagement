@@ -146,8 +146,9 @@ describe('NotificationStore', () => {
       } as never)
       await notificationStore.fetchNotifications()
 
-      // [P2/B-2] markRead 端点 unwrap 后载荷为 null（类型已订正）
-      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
+      // [BF-263] markRead 端点 unwrap 后载荷为 data 的空 object {}（BF-264 基线直证；
+      // 历史「载荷为 null」注释失真已订正，mock 口径对齐 notificationDualImpl.contract.spec 先例）
+      vi.mocked(notificationAPI.markRead).mockResolvedValue({})
       await notificationStore.markRead(1)
 
       expect(notificationAPI.markRead).toHaveBeenCalledWith(1)
@@ -167,7 +168,7 @@ describe('NotificationStore', () => {
       await notificationStore.fetchNotifications()
       const row = notificationStore.notifications[0] // 模拟视图持有的行引用
 
-      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
+      vi.mocked(notificationAPI.markRead).mockResolvedValue({})
       await notificationStore.markRead(7)
 
       expect(row.is_read).toBe(true) // 同引用：视图无需刷新即见已读
@@ -182,7 +183,7 @@ describe('NotificationStore', () => {
       } as never)
       await notificationStore.fetchNotifications()
 
-      vi.mocked(notificationAPI.markRead).mockResolvedValue(undefined as never)
+      vi.mocked(notificationAPI.markRead).mockResolvedValue({})
       await notificationStore.markRead(999)
 
       expect(notificationAPI.markRead).toHaveBeenCalledWith(999)
@@ -356,7 +357,7 @@ describe('NotificationStore', () => {
       await notificationStore.fetchNotifications()
       notificationStore.unreadCount = 2
 
-      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
+      vi.mocked(notificationAPI.markRead).mockResolvedValue({})
       await notificationStore.markRead(2) // 已读项：早返回
       expect(notificationAPI.markRead).not.toHaveBeenCalled()
       expect(notificationStore.unreadCount).toBe(2)
@@ -376,7 +377,7 @@ describe('NotificationStore', () => {
       await notificationStore.fetchNotifications()
       notificationStore.unreadCount = 0
 
-      vi.mocked(notificationAPI.markRead).mockResolvedValue(null)
+      vi.mocked(notificationAPI.markRead).mockResolvedValue({})
       await notificationStore.markRead(1)
 
       expect(notificationStore.unreadCount).toBe(0)

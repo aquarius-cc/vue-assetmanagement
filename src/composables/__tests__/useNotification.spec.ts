@@ -43,7 +43,7 @@ vi.mock('@/api/notification', () => ({
     getNotifications: vi.fn().mockResolvedValue([]),
     getUnreadCount: vi.fn().mockResolvedValue({ count: 0 }),
     // [P2/B-1] markAsRead 改 REST 为准：mock 必须提供（旧实现只走 WS 未依赖此方法）
-    markRead: vi.fn().mockResolvedValue(null),
+    markRead: vi.fn().mockResolvedValue({}),
     markAllRead: vi.fn().mockResolvedValue({ marked_count: 0 }),
   },
 }))
