@@ -105,6 +105,23 @@ describe('assetAPI', () => {
     expect(mockRequest.get).toHaveBeenCalledWith('/assets/assets/search_available/', { page: 1 })
   })
 
+  // 【BF-271 R4】完整 6 过滤键 + page 运行时透传（键集与后端 build_search_available_schema 白名单对齐）
+  it('searchAvailableAssets 透传完整 6 过滤键', async () => {
+    const params = {
+      page: 1,
+      asset_code: 'ZC001',
+      asset_name: '测试资产',
+      asset_specification: '规格A',
+      asset_brand: '品牌B',
+      asset_contract_code: 'HT001',
+      asset_contract_name: '测试合同',
+    }
+
+    await assetAPI.searchAvailableAssets(params)
+
+    expect(mockRequest.get).toHaveBeenCalledWith('/assets/assets/search_available/', params)
+  })
+
   it('searchAssets calls GET /assets/assets/search/', async () => {
     await assetAPI.searchAssets({ keyword: 'laptop' })
     expect(mockRequest.get).toHaveBeenCalledWith('/assets/assets/search/', { keyword: 'laptop' })

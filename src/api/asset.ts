@@ -208,6 +208,8 @@ export const assetAPI = {
    *
    * 【BF-261 5-9】参数类型扩至后端 6 个运行时消费键（SearchAvailableAssetsParams，
    * 单源派生自 build_search_available_schema() 白名单）；此前仅 page/page_size 窄于运行时。
+   * 【BF-271 R3】6 键运行时均按模糊匹配（icontains，asset_selector.py:232-244）——
+   * 含 asset_contract_code（与 combineSearch 同名键的精确 recordcode 语义不同）。
    */
   searchAvailableAssets: (
     params?: SearchAvailableAssetsParams,
@@ -260,7 +262,7 @@ export const assetAPI = {
    * - asset_type: 资产类型编码（精确匹配）
    * - asset_type_category: 资产分类（精确匹配）
    * - asset_storage: 仓库编码（精确匹配）
-   * - asset_contract: 合同编码（精确匹配）
+   * - asset_contract: 合同编码（模糊匹配）
    *
    * @param params 搜索参数
    */

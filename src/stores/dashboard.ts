@@ -7,6 +7,7 @@ import { STATUS_GROUPS, CHART_ORDER } from './dashboardStatusGroups'
 import { ref, computed } from 'vue'
 import { notifyCallerError } from '@/utils/errorHandler'
 import { dashboardAPI } from '@/api/dashboard'
+import type { AssetTrendParams } from '@/api/dashboard'
 import type {
   DashboardOverview,
   OutAssetRecord,
@@ -245,9 +246,11 @@ export const useDashboardStore = defineStore('dashboard', () => {
 
   /**
    * [M-10] 获取资产趋势数据（带竞态保护）
-   * @param params 可选 start_date/end_date，不传时回退到最近30天
+   * 【BF-271 R2】参数与 api/dashboard AssetTrendParams 共源（不复制第二份接口）：
+   * 可选 start_date/end_date（YYYY-MM-DD，跨度 ≤366 天）或 days（默认 30，上限 365）
+   * @param params 趋势查询参数，均不传时后端回退最近 30 天
    */
-  const fetchAssetTrend = async (params?: { start_date?: string; end_date?: string }) => {
+  const fetchAssetTrend = async (params?: AssetTrendParams) => {
     trendLoading.value = true
     const requestId = trendSeq.next()
     try {

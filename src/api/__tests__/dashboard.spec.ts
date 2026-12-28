@@ -51,6 +51,15 @@ describe('dashboardAPI', () => {
     expect(mockGet).toHaveBeenCalledWith('/dashboard/trend/', { start_date: '2026-01-01' })
   })
 
+  // 【BF-271 R2】days 键运行时透传（AssetTrendParams 扩展键，此前内联类型缺 days 声明）
+  it('getAssetTrend 透传 days 参数', async () => {
+    mockGet.mockResolvedValue({ code: 0, data: [], message: 'ok' })
+
+    await dashboardAPI.getAssetTrend({ days: 7 })
+
+    expect(mockGet).toHaveBeenCalledWith('/dashboard/trend/', { days: 7 })
+  })
+
   it('getDepartmentDistribution 请求分布端点', async () => {
     mockGet.mockResolvedValue({
       code: 0,

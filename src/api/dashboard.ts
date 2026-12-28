@@ -7,6 +7,7 @@
  *   - OutAssetRecord: 出库资产记录类型
  *   - RecycleAssetRecord: 回收资产记录类型
  *   - AssetTrendData: 资产趋势数据类型
+ *   - AssetTrendParams: 资产趋势查询参数类型（BF-271 R2）
  *   - ExpiringAsset: 即将过期资产类型
  *   - MaintenanceReminder: 维护提醒类型
  * @callers
@@ -36,6 +37,18 @@ export type {
   MaintenanceReminder,
   DepartmentDistributionItem,
   AssetTypeDistributionItem,
+}
+
+/**
+ * 【BF-271 R2】资产趋势查询参数（与后端 _trend_date_parameters 声明单源对齐）：
+ * start_date/end_date（YYYY-MM-DD，同时传入，跨度 ≤366 天）或 days（默认 30，上限 365）。
+ * 索引签名对齐 request.get 的 Record<string, ...> 形参与 types/asset.ts 查询参数先例。
+ */
+export interface AssetTrendParams {
+  start_date?: string
+  end_date?: string
+  days?: number
+  [key: string]: string | number | undefined
 }
 
 /**
@@ -79,12 +92,10 @@ export const dashboardAPI = {
   /**
    * 获取资产趋势数据
    * GET /api/dashboard/trend/
-   * @param params 可选 start_date/end_date (YYYY-MM-DD)，不传时回退到最近30天
+   * @param params 可选 start_date/end_date（YYYY-MM-DD，同时传入，跨度 ≤366 天）
+   *   或 days（默认 30，上限 365）；均不传时后端回退最近 30 天
    */
-  getAssetTrend: async (params?: {
-    start_date?: string
-    end_date?: string
-  }): Promise<AssetTrendData[]> => {
+  getAssetTrend: async (params?: AssetTrendParams): Promise<AssetTrendData[]> => {
     return unwrapResponse(request.get<AssetTrendData[]>('/dashboard/trend/', params))
   },
 

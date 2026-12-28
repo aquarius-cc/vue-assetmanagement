@@ -360,27 +360,110 @@ export interface AssetQueryParams {
  * asset_code / asset_name / asset_specification / asset_brand /
  * asset_contract_code / asset_contract_name。此前前端类型仅 page/page_size，
  * 窄于运行时（DR-1 声明失真）。索引签名兼容 useExportableAssets 的 extraParams 透传。
+ *
+ * 【BF-271 R3】6 键运行时均为模糊匹配（icontains，asset_selector.py:232-244）：
+ * asset_contract_code 此前误注「精确」——与 combine_search 的同名键（精确，
+ * recordcode 转换）异语义，后端声明面已分别如实（OS-9），本注释同批订正。
  */
 export interface SearchAvailableAssetsParams {
   /** 页码 */
   page?: number
   /** 每页条数 */
   page_size?: number
-  /** 资产编码（精确） */
+  /** 资产编码（模糊匹配，icontains） */
   asset_code?: string
-  /** 资产名称（模糊） */
+  /** 资产名称（模糊匹配，icontains） */
   asset_name?: string
-  /** 资产规格（模糊） */
+  /** 资产规格（模糊匹配，icontains） */
   asset_specification?: string
-  /** 资产品牌（模糊） */
+  /** 资产品牌（模糊匹配，icontains） */
   asset_brand?: string
-  /** 合同编码（精确） */
+  /** 合同编码（模糊匹配，icontains；与 combine_search 同名键的精确语义不同） */
   asset_contract_code?: string
-  /** 合同名称（模糊） */
+  /** 合同名称（模糊匹配，icontains） */
   asset_contract_name?: string
   /** 索引签名（对齐 AssetQueryParams；useExportableAssets extraParams 透传需 Record） */
   [key: string]: string | number | boolean | null | undefined
 }
+
+/** 编译期断言辅助：T 非 true 即在实例化处触发 TS2344（零运行时；沿 BF-263 notification.ts 先例） */
+type _Assert<T extends true> = T
+
+/** any 探测：0 extends 1 & T 为 true 当且仅当 T 为 any（收窄被 any 击穿即判红） */
+type _IsAny<T> = 0 extends 1 & T ? true : false
+
+/**
+ * 【BF-271 R4】编译期契约锁：SearchAvailableAssetsParams 6 个过滤键必须显式
+ * 声明为可选 string，不得被索引签名/any 收窄吞没。键集单源 = 后端
+ * build_search_available_schema() 白名单（asset_action_schemas.py）。
+ * 删除/改名任一显式键即 type-check 红 TS2344，与是否被消费无关；
+ * 双向 extends + _IsAny 防单侧假绿。src/types/** 在覆盖率排除面内零运行时。
+ */
+type _SearchAvailableFilterKeys =
+  | 'asset_code'
+  | 'asset_name'
+  | 'asset_specification'
+  | 'asset_brand'
+  | 'asset_contract_code'
+  | 'asset_contract_name'
+
+type _SearchAvailableFilterShape = { [K in _SearchAvailableFilterKeys]?: string }
+
+type _SearchAvailableParamsContract = [
+  [Pick<SearchAvailableAssetsParams, _SearchAvailableFilterKeys>] extends [
+    _SearchAvailableFilterShape,
+  ]
+    ? [_SearchAvailableFilterShape] extends [
+        Pick<SearchAvailableAssetsParams, _SearchAvailableFilterKeys>,
+      ]
+      ? true
+      : false
+    : false,
+] extends [true]
+  ? _IsAny<Pick<SearchAvailableAssetsParams, _SearchAvailableFilterKeys>> extends false
+    ? true
+    : false
+  : false
+
+export type SearchAvailableAssetsParamsContractCheck = _Assert<_SearchAvailableParamsContract>
+
+/**
+ * 【BF-271 R5】编译期契约锁：AssetQueryParams 7 个显式键（分页 2 + 过滤 5）
+ * 必须保留显式声明。该接口带索引签名（extraParams 透传兼容），若无显式键锁，
+ * 键被删/改名后仍可通过索引签名静默编译——此处双向 extends 锁显式形态。
+ */
+type _AssetQueryExplicitKeys =
+  | 'page'
+  | 'page_size'
+  | 'asset_current_status'
+  | 'asset_type'
+  | 'asset_storage'
+  | 'keyword'
+  | 'ordering'
+
+type _AssetQueryExplicitShape = {
+  page?: number
+  page_size?: number
+  asset_current_status?: string
+  asset_type?: string
+  asset_storage?: string
+  keyword?: string
+  ordering?: string
+}
+
+type _AssetQueryParamsContract = [
+  [Pick<AssetQueryParams, _AssetQueryExplicitKeys>] extends [_AssetQueryExplicitShape]
+    ? [_AssetQueryExplicitShape] extends [Pick<AssetQueryParams, _AssetQueryExplicitKeys>]
+      ? true
+      : false
+    : false,
+] extends [true]
+  ? _IsAny<Pick<AssetQueryParams, _AssetQueryExplicitKeys>> extends false
+    ? true
+    : false
+  : false
+
+export type AssetQueryParamsContractCheck = _Assert<_AssetQueryParamsContract>
 
 // ==================== 响应接口 ====================
 
