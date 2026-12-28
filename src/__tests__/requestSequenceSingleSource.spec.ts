@@ -10,29 +10,39 @@
  *
  *   扫描范围：src 下全部 .ts / .vue 递归全量；排除 __tests__ 目录、spec 与 test 测试文件、
  *   工厂自身（精确相对路径 utils/requestSequence.ts——其内部 let seq = 0 / ++seq / s === seq
- *   构成完整三元组，名称模式排除会误伤）。.vue 以字符串定位抽取 script 块内容并维护原始
- *   行偏移，不引入新依赖。枚举/读取异常直接抛出判红，不回退空集合（fail-closed）；
- *   扫描结果为空或缺少 .vue 覆盖判红。
+ *   构成完整三元组，名称模式排除会误伤）。.vue 以字符串循环定位抽取【全部】script 块内容并
+ *   逐块维护原始行偏移，不引入新依赖（2026-12-28 加固：旧版只取首块，多块 .vue 的后块
+ *   守卫构成扫描盲区）。枚举/读取异常直接抛出判红，不回退空集合（fail-closed）；.vue
+ *   无 script 块或任一块未闭合同判红；扫描结果为空或缺少 .vue 覆盖判红。
  *
- *   三元组判定（同一文件内）：
- *     ① let x = 0 声明（VariableDeclaration + 数字字面量 0 初始化器 + Let 标志）
- *     ② ++x / x++ / x += 1 递增（Prefix/PostfixUnaryExpression 或 += 1 赋值）
- *     ③ x 与同文件另一局部标识符 y 进行相等/不等/小于/小于等于/大于/大于等于比较
- *        （y 可以是捕获变量如 const seq = ++xSeq，也可以是其他声明变量）
+ *   三元组判定（同一 script 块内；多块文件逐块判定后按 key 全局去重，保留首现行号）：
+ *     ① 计数器声明 let x = 0 | 1 | -1（VariableDeclaration + 数字字面量初始化器 + Let 标志；
+ *        -1 为 UnaryExpression(MinusToken, 1) 形态）。for 初始化器里的声明排除——
+ *        for (let page = 1; ...) 是循环计数器非竞态守卫（判据：node.parent.parent 为
+ *        ForStatement 且 node.parent.parent.initializer === node.parent），真实仓命中
+ *        auditLogStore.ts 的 FETCH_ALL_MAX_PAGES 翻页循环，不排除即制造假阳性。
+ *     ② 递增形态五支：++x / x++ / x += 1 / x = x + 1 / x = 1 + x（2026-12-28 加固：
+ *        旧版只认前四支中的 ++/x++/x+=1，let x = 1 与 x = x + 1 写法构成假绿盲区）
+ *     ③ x 与同块另一局部标识符 y 进行相等/不等/小于/小于等于/大于/大于等于比较
+ *        （y 可以是捕获变量如 const s = ++xSeq，也可以是其他声明变量；y 须是局部声明名
+ *        或参数名——裸标识符比较不构成命中）
  *   命中键格式：src/相对路径::变量名；保留命中行号与操作符用于失败诊断。
  *   若扩展运算符在真实仓产生非竞态误报，必须人工归类记录，不直接扩大豁免表。
  *
  *   双表语义：
- *     - LEGACY_RACE_EXEMPTIONS：活跃存量豁免（3 键），与 inlineGuardKeys 精确相等——
- *       多一项（新增或未收口守卫）判红、少一项（豁免过期）判红。
- *     - NON_RACE_WATCHLIST：非竞态冻结观察（batchRowSeq 声明须在、不得入 inlineGuardKeys、
- *       两表不相交）——声明被删除/改名或未来改成含比较的三元组写法均判红，不作为放行豁免。
- *     - EXPECTED_CONSUMER_FILES：消费文件双向集合（10 文件精确相等 + 每文件调用数恰 1）——
+ *     - LEGACY_RACE_EXEMPTIONS：活跃存量豁免（2 键，均 nextTick 选中同步语义），与
+ *       inlineGuardKeys 精确相等——多一项（新增或未收口守卫）判红、少一项（豁免过期）判红。
+ *     - NON_RACE_WATCHLIST：非竞态冻结观察（batchRowSeq 声明须在、两表不相交）。判定口径：
+ *       watchlist 键【允许】构成三元组命中（如 reconnectAttempts 的 >= 上限检查 + ++ 递增
+ *       即成立），但从 extra 中排除、不入活跃豁免表——即「命中不判红、亦不放行」；
+ *       声明被删除/改名判红，须人工重新归类。
+ *     - EXPECTED_CONSUMER_FILES：消费文件双向集合（11 文件精确相等 + 每文件调用数恰 1）——
  *       新增合法消费方须同步登记，删除调用与守卫因集合缺项判红。
  *
- *   落地层：vitest。npm run test:unit（--exclude 'src/__tests__/**'）不触达本护栏；
- *   npm test / npm run test:coverage 会执行；CI 经 .github/workflows/ci.yml 的
- *   npm run test:coverage 触达。
+ *   落地层：vitest。【本地快检必须用 npm test 或 npm run test:coverage】——
+ *   npm run test:unit 带 --exclude 'src/__tests__/**'（package.json:23），不触达本护栏，
+ *   跑它得到的是「护栏未执行」而非「护栏通过」的假绿结论；npm test / npm run test:coverage
+ *   会执行本护栏；CI 经 .github/workflows/ci.yml 的 npm run test:coverage 触达。
  */
 import { dirname, resolve, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -49,11 +59,11 @@ const SRC_ROOT = resolve(HERE, '..')
 // 必须按路径精确排除，名称模式排除会误伤）
 const FACTORY_REL = 'utils/requestSequence.ts'
 
-/** 活跃存量豁免（C-21 漏网迁移前的存量，键格式 src/相对路径::变量名） */
+/** 活跃存量豁免（C-21 blurSeq 迁移后余 2 键，键格式 src/相对路径::变量名。
+ *  两键均 nextTick 选中同步乱序守卫，非请求竞态语义——保留白名单，不随请求守卫收口 */
 const LEGACY_RACE_EXEMPTIONS = new Set([
-  'composables/useFormLinkage.ts::blurSeq',
-  'components/commoncomponents/CommonList.vue::syncSeq',
-  'components/asset/GroupedAssetChildTable.vue::syncSeq',
+  'components/commoncomponents/CommonList.vue::syncSeq', // nextTick 选中同步，非请求竞态
+  'components/asset/GroupedAssetChildTable.vue::syncSeq', // nextTick 选中同步，非请求竞态
 ])
 
 /** 非竞态冻结观察（声明须在、不得入 inlineGuardKeys、两表不相交） */
@@ -65,13 +75,14 @@ const NON_RACE_WATCHLIST = new Set([
   'composables/useNotificationConnection.ts::reconnectAttempts',
 ])
 
-/** 消费文件双向集合（迁移 stores/dashboard.ts 后 10 文件） */
+/** 消费文件双向集合（迁移 useFormLinkage.ts 后 11 文件） */
 const EXPECTED_CONSUMER_FILES = new Set([
   'composables/usePagedList.ts',
   'composables/useExportableAssets.ts',
   'composables/useGroupedAssetList.ts',
   'composables/usePaginationSearchState.ts',
   'composables/useSuggestionFetcher.ts',
+  'composables/useFormLinkage.ts',
   'stores/notificationStore.ts',
   'stores/createEntityStore.ts',
   'stores/auditLogStore.ts',
@@ -135,8 +146,16 @@ function collectSourceFiles(): string[] {
   return out
 }
 
-/** 读取文件并返回 { 文本, 行偏移 }：.vue 抽取 script 块内容并维护原始行偏移 */
-function readSource(relPath: string): { text: string; lineOffset: number } {
+interface SourceBlock {
+  source: ts.SourceFile
+  lineOffset: number
+}
+
+/** 读取文件并返回全部 script 块 [{ 文本, 行偏移 }]：
+ *  .ts 整文件单块；.vue 循环抽取全部 <script...>...</script> 块并逐块维护原始行偏移
+ *  （2026-12-28 加固：旧版正则 exec 只取首块，多块 .vue 的后块构成扫描盲区）。
+ *  fail-closed：读取异常、.vue 无 script 块、任一块未闭合均抛出判红，不回退空集合。 */
+function readSource(relPath: string): { text: string; lineOffset: number }[] {
   const full = resolve(SRC_ROOT, relPath)
   let raw: string
   try {
@@ -146,28 +165,35 @@ function readSource(relPath: string): { text: string; lineOffset: number } {
     throw new Error(`护栏扫描读取失败 ${relPath}: ${(e as Error).message}`)
   }
   if (!relPath.endsWith('.vue')) {
-    return { text: raw, lineOffset: 0 }
+    return [{ text: raw, lineOffset: 0 }]
   }
-  // .vue：字符串定位 script 开闭标签，维护原始行偏移
-  const openMatch = /<script\b[^>]*>/.exec(raw)
-  if (!openMatch) {
+  // .vue：循环定位全部 script 开闭标签对，逐块维护原始行偏移
+  const blocks: { text: string; lineOffset: number }[] = []
+  const openRe = /<script\b[^>]*>/g
+  let m: RegExpExecArray | null
+  while ((m = openRe.exec(raw)) !== null) {
+    const scriptStart = m.index + m[0].length
+    const closeIdx = raw.indexOf('</script>', scriptStart)
+    if (closeIdx < 0) {
+      throw new Error(`护栏扫描：${relPath} script 块未闭合（自偏移 ${scriptStart} 起）`)
+    }
+    const text = raw.slice(scriptStart, closeIdx)
+    // 行偏移 = script 开始前的换行数（使行号映射回 .vue 原始文件）
+    const lineOffset = raw.slice(0, scriptStart).split('\n').length - 1
+    blocks.push({ text, lineOffset })
+    openRe.lastIndex = closeIdx + '</script>'.length
+  }
+  if (blocks.length === 0) {
     throw new Error(`护栏扫描：${relPath} 未找到 script 块`)
   }
-  const closeIdx = raw.indexOf('</script>', openMatch.index + openMatch[0].length)
-  if (closeIdx < 0) {
-    throw new Error(`护栏扫描：${relPath} script 块未闭合`)
-  }
-  const scriptStart = openMatch.index + openMatch[0].length
-  const text = raw.slice(scriptStart, closeIdx)
-  // 行偏移 = script 开始前的换行数（使行号映射回 .vue 原始文件）
-  const lineOffset = raw.slice(0, scriptStart).split('\n').length - 1
-  return { text, lineOffset }
+  return blocks
 }
 
-function parseSource(relPath: string): { source: ts.SourceFile; lineOffset: number } {
-  const { text, lineOffset } = readSource(relPath)
-  const source = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true)
-  return { source, lineOffset }
+function parseSource(relPath: string): SourceBlock[] {
+  return readSource(relPath).map(({ text, lineOffset }) => ({
+    source: ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true),
+    lineOffset,
+  }))
 }
 
 /** 1-based 行号（含 .vue 偏移） */
@@ -175,9 +201,51 @@ function lineOf(source: ts.SourceFile, pos: number, lineOffset: number): number 
   return source.getLineAndCharacterOfPosition(pos).line + 1 + lineOffset
 }
 
+/** 计数器初始化器字面量判定：0 / 1 / -1（-1 为 UnaryExpression(MinusToken, NumericLiteral 1）。
+ *  三分支显式枚举——早期写法「非 '0' 即只查 -1」会漏掉 1，令 let x = 1 声明的条件①不成立 */
+function isCounterInit(node: ts.Node): boolean {
+  if (ts.isNumericLiteral(node)) {
+    return node.text === '0' || node.text === '1'
+  }
+  return (
+    ts.isUnaryExpression(node) &&
+    node.operator === ts.SyntaxKind.MinusToken &&
+    ts.isNumericLiteral(node.operand) &&
+    node.operand.text === '1'
+  )
+}
+
+/** for 初始化器里的声明排除：for (let page = 1; ...) 是循环计数器非竞态守卫。
+ *  判据：node.parent.parent 为 ForStatement 且 node.parent.parent.initializer === node.parent
+ *  （真实仓命中 auditLogStore.ts 的 FETCH_ALL_MAX_PAGES 翻页循环——声明种子泛化至 0|1|-1
+ *  后不排除即制造假阳性，watchlist 与豁免表精确相等语义会被破坏） */
+function isForInitDecl(node: ts.VariableDeclaration): boolean {
+  const list = node.parent
+  if (!list || !ts.isVariableDeclarationList(list)) return false
+  // ForStatement 仅有单数 initializer（initializers 属 ForIn/ForOf），故只比对单数形态
+  const container = list.parent
+  return !!container && ts.isForStatement(container) && container.initializer === list
+}
+
+/** 计数器声明判定（三元组条件① 与 watchlist 冻结断言【共用单源】，DR-1 防两处实现漂移）：
+ *  let/const/var x = 0|1|-1，排除 for 初始化器；varName 缺省时任意名命中。
+ *  const 一并纳入：捕获变量写法 const seq = 0 同构竞态守卫（泛化口径，见文件头三元组①） */
+function isCounterDecl(node: ts.Node, varName?: string): boolean {
+  return (
+    ts.isVariableDeclaration(node) &&
+    ts.isIdentifier(node.name) &&
+    (varName === undefined || node.name.text === varName) &&
+    !!node.initializer &&
+    isCounterInit(node.initializer) &&
+    !!node.parent &&
+    ts.isVariableDeclarationList(node.parent) &&
+    !isForInitDecl(node)
+  )
+}
+
 /**
- * AST 三元组判定：同文件内 ① let x = 0 ② ++x/x++/x += 1 ③ x 与另一局部标识符比较。
- * 返回命中列表（key + 三处行号 + 操作符）。
+ * AST 三元组判定：同 script 块内 ① let x = 0|1|-1 ② 递增五支 ③ x 与另一局部标识符比较。
+ * 返回命中列表（key + 三处行号 + 操作符）。多块文件由调用方逐块调用后按 key 全局去重。
  */
 function collectTripleHits(source: ts.SourceFile, lineOffset: number): TripleHit[] {
   const decls = new Map<string, number>() // varName -> let x = 0 声明行号
@@ -186,19 +254,11 @@ function collectTripleHits(source: ts.SourceFile, lineOffset: number): TripleHit
   const cmpPairs: { name: string; other: string; line: number; op: string }[] = []
 
   const visit = (node: ts.Node) => {
-    // ① let x = 0 声明
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer &&
-      ts.isNumericLiteral(node.initializer) &&
-      node.initializer.text === '0' &&
-      node.parent &&
-      ts.isVariableDeclarationList(node.parent) &&
-      (node.parent.flags & ts.NodeFlags.Let) !== 0
-    ) {
-      if (!decls.has(node.name.text)) {
-        decls.set(node.name.text, lineOf(source, node.pos, lineOffset))
+    // ① 计数器声明 let/const/var x = 0|1|-1（共用辅助判定，排除 for 初始化器）
+    if (isCounterDecl(node)) {
+      const name = (node as ts.VariableDeclaration).name as ts.Identifier
+      if (!decls.has(name.text)) {
+        decls.set(name.text, lineOf(source, node.pos, lineOffset))
       }
     }
     // ② ++x / x++
@@ -221,6 +281,31 @@ function collectTripleHits(source: ts.SourceFile, lineOffset: number): TripleHit
       node.right.text === '1'
     ) {
       if (!incs.has(node.left.text)) {
+        incs.set(node.left.text, lineOf(source, node.pos, lineOffset))
+      }
+    }
+    // ② x = x + 1 / x = 1 + x（赋值右值为 PlusToken 且两侧为 {目标标识符, '1'} 无序对；
+    //    2026-12-28 加固：旧版漏此形态构成假绿盲区）
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isIdentifier(node.left) &&
+      node.right &&
+      ts.isBinaryExpression(node.right) &&
+      node.right.operatorToken.kind === ts.SyntaxKind.PlusToken
+    ) {
+      const l = node.right.left
+      const r = node.right.right
+      const match =
+        (ts.isIdentifier(l) &&
+          l.text === node.left.text &&
+          ts.isNumericLiteral(r) &&
+          r.text === '1') ||
+        (ts.isNumericLiteral(l) &&
+          l.text === '1' &&
+          ts.isIdentifier(r) &&
+          r.text === node.left.text)
+      if (match && !incs.has(node.left.text)) {
         incs.set(node.left.text, lineOf(source, node.pos, lineOffset))
       }
     }
@@ -296,27 +381,20 @@ function countCreateRequestSequenceCalls(source: ts.SourceFile): number {
   return count
 }
 
-/** 检查某变量是否存在 let x = 0 声明（watchlist 冻结断言用） */
-function hasLetZeroDecl(source: ts.SourceFile, varName: string): boolean {
-  let found = false
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === varName &&
-      node.initializer &&
-      ts.isNumericLiteral(node.initializer) &&
-      node.initializer.text === '0' &&
-      node.parent &&
-      ts.isVariableDeclarationList(node.parent) &&
-      (node.parent.flags & ts.NodeFlags.Let) !== 0
-    ) {
-      found = true
+/** 检查某变量是否存在计数器声明（watchlist 冻结断言用；与三元组条件①共用
+ *  isCounterDecl 单源判定——0|1|-1 口径 + for 初始化器排除，防两处实现漂移） */
+function hasCounterDecl(blocks: SourceBlock[], varName: string): boolean {
+  return blocks.some(({ source }) => {
+    let found = false
+    const visit = (node: ts.Node) => {
+      if (isCounterDecl(node, varName)) {
+        found = true
+      }
+      ts.forEachChild(node, visit)
     }
-    ts.forEachChild(node, visit)
-  }
-  visit(source)
-  return found
+    visit(source)
+    return found
+  })
 }
 
 describe('请求序号守卫单源护栏（C-21 收口升级：全量 AST + 双表 + 消费集合）', () => {
@@ -341,12 +419,16 @@ describe('请求序号守卫单源护栏（C-21 收口升级：全量 AST + 双�
     const inlineGuardKeys = new Set<string>()
     const diag: string[] = []
     for (const rel of files) {
-      const { source, lineOffset } = parseSource(rel)
-      const hits = collectTripleHits(source, lineOffset)
-      for (const h of hits) {
-        const key = `${rel}::${h.key}`
-        inlineGuardKeys.add(key)
-        diag.push(`${key} 声明@${h.declLine} 递增@${h.incLine} 比较@${h.cmpLine}(${h.op})`)
+      // 多块 .vue 逐块判定，命中按 key 全局去重（保留首现行号）
+      const seenKeys = new Set<string>()
+      for (const { source, lineOffset } of parseSource(rel)) {
+        for (const h of collectTripleHits(source, lineOffset)) {
+          const key = `${rel}::${h.key}`
+          if (seenKeys.has(key)) continue
+          seenKeys.add(key)
+          inlineGuardKeys.add(key)
+          diag.push(`${key} 声明@${h.declLine} 递增@${h.incLine} 比较@${h.cmpLine}(${h.op})`)
+        }
       }
     }
 
@@ -365,13 +447,13 @@ describe('请求序号守卫单源护栏（C-21 收口升级：全量 AST + 双�
       `LEGACY_RACE_EXEMPTIONS 存在已失效键（豁免过期/守卫已收口）：${missing.join(', ')}`,
     ).toEqual([])
 
-    // watchlist 冻结语义：声明须存在 + 两表不相交
-    // （watchlist 键允许在 inlineGuardKeys 中——非竞态但构成三元组模式，人工归类不判红）
+    // watchlist 冻结语义：声明须存在（跨全部 script 块检查）+ 两表不相交
+    // （watchlist 键允许构成三元组命中——非竞态语义但模式成立，从 extra 排除即「命中不判红、
+    //   亦不放行」；声明被删除/改名才判红，须人工重新归类）
     for (const watchKey of NON_RACE_WATCHLIST) {
       const [rel, varName] = watchKey.split('::')
-      const { source } = parseSource(rel)
       expect(
-        hasLetZeroDecl(source, varName),
+        hasCounterDecl(parseSource(rel), varName),
         `${watchKey} 声明被删除/改名——冻结观察失效，须人工归类`,
       ).toBe(true)
     }
@@ -384,8 +466,11 @@ describe('请求序号守卫单源护栏（C-21 收口升级：全量 AST + 双�
     const files = collectSourceFiles()
     const consumerFiles = new Map<string, number>() // rel -> 调用次数
     for (const rel of files) {
-      const { source } = parseSource(rel)
-      const count = countCreateRequestSequenceCalls(source)
+      // 多块 .vue 跨块累加计数（单块文件即原语义）
+      const count = parseSource(rel).reduce(
+        (sum, { source }) => sum + countCreateRequestSequenceCalls(source),
+        0,
+      )
       if (count > 0) {
         consumerFiles.set(rel, count)
       }

@@ -10,9 +10,11 @@
  *   - （预留）UnregisteredAssetForm.vue 等同构表单
  * @dependsOn
  *   - composables/useSuggestionFetcher: createSuggestionFetcher 工厂
+ *   - utils/requestSequence: createRequestSequence 请求序号守卫单源（[C-21] blurSeq 迁移 2026-12-28）
  */
 import { ElMessage } from 'element-plus'
 import { createSuggestionFetcher } from '@/composables/useSuggestionFetcher'
+import { createRequestSequence } from '@/utils/requestSequence'
 
 /** 配置项 */
 export interface FormLinkageOptions<T> {
@@ -78,7 +80,7 @@ export function useFormLinkage<T>(options: FormLinkageOptions<T>): FormLinkageRe
   // blurSeq 使在途/过期 blur 响应失效（竞态守卫）。
   let selectFlag = false
   let selectedDisplay: string | null = null
-  let blurSeq = 0
+  const blurSeq = createRequestSequence()
 
   /** 建议获取（[批次2/M1] transform 保留原始字段：el-autocomplete 把 transform 产物回传
    *  @select，若只留 {value} 则 getCodeValue 取不到编码——数据挂错资产根因） */
@@ -97,7 +99,7 @@ export function useFormLinkage<T>(options: FormLinkageOptions<T>): FormLinkageRe
     const display = getDisplayValue(raw)
     selectedDisplay = display
     selectFlag = false
-    blurSeq++ // 选中后使在途 blur 过期
+    blurSeq.invalidate() // 选中后使在途 blur 过期
     formData[displayField] = display
     formData[codeField] = getCodeValue(raw)
   }
@@ -112,7 +114,7 @@ export function useFormLinkage<T>(options: FormLinkageOptions<T>): FormLinkageRe
     }
     selectFlag = true
     formData[codeField] = '' // 手改即清码
-    blurSeq++ // 手改后使在途 blur 过期
+    blurSeq.invalidate() // 手改后使在途 blur 过期
   }
 
   /** 失焦兜底：[批次2/M1] 已选中且未改动才跳过；否则重新查询；唯一命中回填、多/零命中清码
@@ -125,10 +127,10 @@ export function useFormLinkage<T>(options: FormLinkageOptions<T>): FormLinkageRe
       formData[codeField] = ''
       return
     }
-    const seq = ++blurSeq
+    const seq = blurSeq.next()
     try {
       const items = (await fetcher(currentValue.trim())) ?? []
-      if (seq !== blurSeq) return // 过期响应丢弃
+      if (!blurSeq.isCurrent(seq)) return // 过期响应丢弃
       if (items.length === 1) {
         const only = items[0] as unknown as Record<string, unknown>
         const display = getDisplayValue(only)
@@ -140,7 +142,7 @@ export function useFormLinkage<T>(options: FormLinkageOptions<T>): FormLinkageRe
         ElMessage.warning(items.length ? '匹配到多条记录，请从建议列表中选择' : '未找到匹配的记录')
       }
     } catch {
-      if (seq === blurSeq) formData[codeField] = ''
+      if (blurSeq.isCurrent(seq)) formData[codeField] = ''
     }
   }
 

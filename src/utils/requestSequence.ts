@@ -10,6 +10,7 @@
  *   - composables/useGroupedAssetList（[M-22]）
  *   - composables/usePaginationSearchState（[I-8] 双入口共享）
  *   - composables/useSuggestionFetcher（[BF-095/M-9]）
+ *   - composables/useFormLinkage（[C-21] blurSeq 竞态守卫迁移，2026-12-28）
  *   - stores/notificationStore（[M-32]）
  *   - stores/createEntityStore（[I-8] 工厂级 + silent 豁免）
  *   - stores/auditLogStore（[M-17]）
