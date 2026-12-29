@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.2",
-    "axios": "^1.20.0",
+    "axios": "^1.23.0",
     "echarts": "^6.1.0",
     "element-plus": "^2.10.5",
     "exceljs": "^3.4.0",
@@ -71,6 +71,7 @@
   },
   "overrides": {
     "uuid": "^11.1.1",
-    "qs": "^6.16.0"
+    "qs": "^6.16.0",
+    "unzipper": "^0.12.5"
   }
 }
