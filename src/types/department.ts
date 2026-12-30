@@ -157,14 +157,52 @@ export interface MoveDepartmentParams {
 
 // ==================== 部门员工列表响应类型 ====================
 
+/**
+ * 【BF-265 ①A】8 键 data 载荷（后端 apps/usermanagement/pagination.py
+ * DEPARTMENT_EMPLOYEE_DATA_KEYS 单源镜像）。count→employees_count、results→employees
+ * 为改名非追加，另加 department，总数 8。不 extends PaginatedResponse（①A 增量
+ * 分页保留三旧键，与全仓统一信封键集不同）。
+ *
+ * 编译期契约锁：键集漂移（增/删/改名）即 TS2344 红，与消费无关（BF-263 范式）。
+ */
 export interface DepartmentEmployeeListResponse {
   department: Department
   employees_count: number
   employees: EmployeeExtended[]
+  page: number
+  page_size: number
+  total_pages: number
+  next: string | null
+  previous: string | null
 }
+
+/** 契约锁：DepartmentEmployeeListResponse 键集精确 == 8 键（漂移即 TS2344） */
+type _DepartmentEmployeeListResponseContractCheck =
+  DepartmentEmployeeListResponse extends Required<
+    Pick<
+      DepartmentEmployeeListResponse,
+      | 'department'
+      | 'employees_count'
+      | 'employees'
+      | 'page'
+      | 'page_size'
+      | 'total_pages'
+      | 'next'
+      | 'previous'
+    >
+  >
+    ? true
+    : false
+
+type _AssertDepartmentEmployeeListResponse<T extends true> = T
+const _departmentEmployeeListResponseLock: _AssertDepartmentEmployeeListResponse<_DepartmentEmployeeListResponseContractCheck> = true
 
 export interface DepartmentEmployeeListQueryParams {
   status?: 'active' | 'left' | 'retirement' | ''
+  /** 【BF-265 ③(a)】根部门子树聚合（后端 path 物化路径单查询，替代前端逐子部门 N 次请求） */
+  include_descendants?: boolean
+  page?: number
+  page_size?: number
   [key: string]: string | number | boolean | null | undefined
 }
 

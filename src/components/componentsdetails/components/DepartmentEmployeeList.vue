@@ -27,7 +27,7 @@
         <div class="header-title">
           <el-icon><User /></el-icon>
           <span>人员列表</span>
-          <el-tag size="small" type="info" class="count-tag"> {{ employeeList.length }} 人 </el-tag>
+          <el-tag size="small" type="info" class="count-tag"> {{ employeesCount }} 人 </el-tag>
         </div>
 
         <!--
@@ -58,6 +58,8 @@
           <el-button
             :type="isSortMode ? 'success' : 'default'"
             size="small"
+            :disabled="!sortModeAvailable"
+            :title="sortModeDisabledHint"
             @click="toggleSortMode"
           >
             <el-icon><Sort /></el-icon>
@@ -87,10 +89,10 @@
       </div>
     </template>
 
-    <!-- 人员表格 -->
+    <!-- 人员表格（【BF-265】服务端已返回当前页，:data 收敛为 employeeList，删 paginatedData 假分页） -->
     <el-table
       ref="tableRef"
-      :data="isSortMode ? employeeList : paginatedData"
+      :data="employeeList"
       row-key="employee_jobcode"
       border
       stripe
@@ -171,16 +173,18 @@
       <el-button @click="cancelSortMode">取消</el-button>
     </div>
 
-    <!-- 普通模式：分页 -->
+    <!-- 普通模式：分页（【BF-265】total 用后端 employees_count，翻页/改页触发服务端请求） -->
     <div v-else class="pagination-wrapper">
       <el-pagination
         v-model:current-page="currentPage"
         v-model:page-size="pageSize"
         :page-sizes="PAGE_SIZE_OPTIONS"
-        :total="employeeList.length"
+        :total="employeesCount"
         layout="total, sizes, prev, pager, next"
         background
         size="small"
+        @current-change="handleCurrentChange"
+        @size-change="handleSizeChange"
       />
     </div>
   </el-card>
@@ -190,13 +194,18 @@
 /**
  * 部门人员列表组件
  *
+ * 【BF-265 ①A/②(i)/③(a)】服务端真分页改造：
+ * - 翻页/改页/筛选变更触发服务端请求（后端强制分页：无参第 1 页，page_size 缺省 20）
+ * - 根部门单次 include_descendants=true（后端子树单查询，替代前端逐子部门 N 次请求）
+ * - 计数/分页 total 用后端 employees_count（筛选后总数）
+ * - 删除/批删后按 total_pages 夹取 currentPage 防末页空页
+ *
  * Props:
  *   - departmentCode: 部门编码
  *   - departmentName: 部门名称
- *   - isRoot: 是否为根部门（根部门时加载所有子部门人员）
- *   - departmentTree: 部门树数据（根部门时使用）
+ *   - isRoot: 是否为根部门（根部门时 include_descendants=true 聚合子树）
  *
- * 数据来源：departmentAPI.getDepartmentEmployeeList()
+ * 数据来源：departmentStore.getDepartmentEmployees()（8 键分页信封）
  * 不使用 CommonList（因其依赖 usePaginationSearch + store），
  * 直接使用 el-table + el-pagination 实现列表和分页。
  *
@@ -212,15 +221,16 @@ import { ElMessage } from 'element-plus'
 import { User, Plus, Upload, Sort, Delete } from '@element-plus/icons-vue'
 import { getDepartmentEmployees } from '@/stores/departmentStore'
 import type { EmployeeExtended, EmployeeStatus } from '@/types/user'
-import type { DepartmentTreeNode, DepartmentEmployeeListQueryParams } from '@/types/department'
+import type {
+  DepartmentEmployeeListQueryParams,
+  DepartmentEmployeeListResponse,
+} from '@/types/department'
 import { useUserStore } from '@/stores/userStore'
 import StatusTag from '@/components/commoncomponents/StatusTag.vue'
 import { useDepartmentEmployeeActions } from '@/composables/useDepartmentEmployeeActions'
-import { PAGE_SIZE_OPTIONS } from '@/utils/pagination'
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from '@/utils/pagination'
 import { logError } from '@/utils/logger'
 import { notifyCallerError } from '@/utils/errorHandler'
-import { collectSubtreeCodes } from '@/utils/departmentTree'
-import { mapWithConcurrency, DEFAULT_CONCURRENCY } from '@/utils/concurrency'
 import { createRequestSequence } from '@/utils/requestSequence'
 
 // ==================== Props ====================
@@ -230,15 +240,12 @@ interface Props {
   departmentCode: string
   /** 部门名称 */
   departmentName: string
-  /** 是否为根部门 */
+  /** 是否为根部门（根部门时 include_descendants=true 聚合子树） */
   isRoot?: boolean
-  /** 部门树数据（根部门时使用，用于获取所有子部门人员） */
-  departmentTree?: DepartmentTreeNode[]
 }
 
 const props = withDefaults(defineProps<Props>(), {
   isRoot: false,
-  departmentTree: () => [],
 })
 
 // ==================== 状态定义 ====================
@@ -246,8 +253,11 @@ const props = withDefaults(defineProps<Props>(), {
 const router = useRouter()
 const userStore = useUserStore()
 
-/** 人员列表（全量，按 sort_order 排序） */
+/** 【BF-265】当前页员工（服务端分页，非全量——排序守恒门控以 employeesCount 判定） */
 const employeeList = ref<EmployeeExtended[]>([])
+
+/** 【BF-265】筛选后总数（后端 employees_count；头部计数与分页 total 单源） */
+const employeesCount = ref(0)
 
 /** 加载状态 */
 const isLoading = ref(false)
@@ -261,8 +271,8 @@ const selectedRows = ref<EmployeeExtended[]>([])
 /** 分页：当前页码 */
 const currentPage = ref(1)
 
-/** 分页：每页条数 */
-const pageSize = ref(10)
+/** 分页：每页条数（【BF-265 P1-1】DEFAULT_PAGE_SIZE=20 单源，与后端缺省口径一致） */
+const pageSize = ref(DEFAULT_PAGE_SIZE)
 
 /**
  * 筛选：人员状态（空字符串表示全部）
@@ -287,10 +297,22 @@ const statusOptions = [
 
 // ==================== 计算属性 ====================
 
-/** 分页后的数据 */
-const paginatedData = computed(() => {
-  const start = (currentPage.value - 1) * pageSize.value
-  return employeeList.value.slice(start, start + pageSize.value)
+/**
+ * 【BF-265 F3】排序模式可用性（三条件门控，数据损坏防线）：
+ * ① 非根部门；② 无状态筛选（筛选子集下标回写会覆盖离职/退休员工旧 sort_order）；
+ * ③ employees_count ≤ 100（单页可容全量，进入排序模式时以 page_size=100 预载）。
+ * 不满足时按钮禁用（模板 :disabled + :title 提示）。
+ */
+const sortModeAvailable = computed(
+  () => !props.isRoot && filterStatus.value === '' && employeesCount.value <= 100,
+)
+
+/** 排序模式禁用提示（门控不满足时展示原因） */
+const sortModeDisabledHint = computed(() => {
+  if (props.isRoot) return '根部门人员跨子树分布，暂不支持排序编辑'
+  if (filterStatus.value !== '')
+    return '状态筛选下暂不支持排序编辑（避免筛选子集回写覆盖其他员工排序）'
+  return `人员数超过 ${100}，暂不支持排序编辑`
 })
 
 // ==================== 方法定义 ====================
@@ -303,51 +325,64 @@ const paginatedData = computed(() => {
 const loadSeq = createRequestSequence()
 onBeforeUnmount(() => loadSeq.invalidate())
 
+/** 排序模式预载页容量（门控③上限镜像：≤100 才能单页容全量，F3 数据损坏防线） */
+const SORT_PRELOAD_PAGE_SIZE = 100
+
+/** 进入排序模式前的 pageSize 快照（退出时恢复，page_size=100 为临时加载态） */
+let pageSizeBeforeSortMode = DEFAULT_PAGE_SIZE
+
 /**
- * 加载部门人员列表
- * 通过 Store 层获取数据（而非直接调用 API），统一数据访问入口
- * Store 层已处理排序和数组类型安全
+ * 【BF-265 F2】服务端分页加载（真分页替代本地 slice 假分页）
+ * 通过 Store 层获取数据（而非直接调用 API），统一数据访问入口。
  *
- * 特殊处理：根部门（isRoot=true）时，递归获取所有子部门的人员
- * [第6批 性能①] 编码收集收口 utils/departmentTree::collectSubtreeCodes（A-67 双实现消除）；
- * 并发拉取经 mapWithConcurrency 限流 DEFAULT_CONCURRENCY（原 Promise.all 无上限，
- * 部门 50+ 首屏并发 50+ 请求占满浏览器连接）。fail-fast 语义 = 现状 Promise.all，
- * 本批不改（单部门失败仍整批抛出，由下方 catch 统一提示）。
+ * 【BF-265 ③(a)】根部门（isRoot=true）单次 include_descendants=true——后端子树
+ * path 物化路径单查询聚合，替代前端逐子部门编码收集 + 并发限流 N 次请求
+ * （N+1 连接放大与跨页去重失真一并消除；原并发工具两符号已随裁决②删除）。
  *
- * 筛选功能：
- * - 根据 filterStatus 值筛选人员状态
- * - 空字符串表示显示全部人员
- * - 筛选条件通过 queryParams 传递给后端 API
+ * 【BF-265 P1-2】翻页/改页显式清空 selectedRows（resetFilters 只覆盖部门切换，
+ * 跨页批删会误删旧页选中行）。
+ *
+ * @param options.preloadForSortMode 排序模式预载（page_size=100 第 1 页，不带 status）
  */
-const loadEmployeeList = async () => {
+const loadEmployeeList = async (options?: { preloadForSortMode?: boolean }) => {
   const mySeq = loadSeq.next()
   try {
     isLoading.value = true
 
-    // 构建查询参数，根据筛选状态添加 status 条件
-    const queryParams: DepartmentEmployeeListQueryParams = {}
+    // 构建查询参数：status 筛选 + 分页（服务端真分页，无参后端强制第 1 页）
+    const queryParams: DepartmentEmployeeListQueryParams = {
+      page: currentPage.value,
+      page_size: pageSize.value,
+    }
     if (filterStatus.value) {
       queryParams.status = filterStatus.value
     }
+    // 根部门子树聚合（单次请求，后端子树单查询）
+    if (props.isRoot) {
+      queryParams.include_descendants = true
+    }
+    // 排序预载：page_size=100 第 1 页、不带 status（全量在手才允许下标回写）
+    if (options?.preloadForSortMode) {
+      queryParams.page = 1
+      queryParams.page_size = SORT_PRELOAD_PAGE_SIZE
+      delete queryParams.status
+    }
 
-    if (props.isRoot && props.departmentTree.length > 0) {
-      // 根部门：获取所有子部门的人员（编码收集单源 + 并发限流）
-      const allCodes = props.departmentTree.flatMap((node) => collectSubtreeCodes(node))
-      const allEmployees = await mapWithConcurrency(allCodes, DEFAULT_CONCURRENCY, (code) =>
-        getDepartmentEmployees(code, queryParams),
-      )
-      // 过期响应：被更新请求取代，跳过状态写回（A 在途切 B，B 先回 A 后回 → 列表 = B）
-      if (!loadSeq.isCurrent(mySeq)) return
-      // 合并所有人员并去重（根据 employee_jobcode）
-      const employeeMap = new Map<string, EmployeeExtended>()
-      allEmployees.flat().forEach((emp) => {
-        employeeMap.set(emp.employee_jobcode, emp)
-      })
-      employeeList.value = Array.from(employeeMap.values())
-    } else {
-      const employees = await getDepartmentEmployees(props.departmentCode, queryParams)
-      if (!loadSeq.isCurrent(mySeq)) return
-      employeeList.value = employees
+    const response: DepartmentEmployeeListResponse = await getDepartmentEmployees(
+      props.departmentCode,
+      queryParams,
+    )
+    // 过期响应：被更新请求取代，跳过状态写回（A 在途切 B，B 先回 A 后回 → 列表 = B）
+    if (!loadSeq.isCurrent(mySeq)) return
+    employeeList.value = response.employees ?? []
+    employeesCount.value = response.employees_count ?? 0
+    // 排序预载不落用户分页状态（currentPage/pageSize 保持用户原值，退出时恢复重载）
+    if (!options?.preloadForSortMode) {
+      // total_pages 夹取：删除/批删后总页数收缩时currentPage 越界 → 回退末页防空白
+      const totalPages = response.total_pages ?? 1
+      if (currentPage.value > totalPages) {
+        currentPage.value = Math.max(1, totalPages)
+      }
     }
   } catch (error) {
     // 过期响应（含旧错误）：跳过日志与提示，loading 由最新请求负责
@@ -380,10 +415,34 @@ const resetFilters = () => {
   tableRef.value?.clearSelection()
   selectedRows.value = []
   // [P5-1] 清空旧部门数据：部门 watch 触发加载前即清空，新部门加载失败时
-  // 不残留旧部门列表（fail-fast 语义保持：单部门失败整批抛出，列表 = 空）。
-  // 仅部门 watch（departmentCode/isRoot/departmentTree 变化）经过本函数；
+  // 不残留旧部门列表。仅部门 watch（departmentCode/isRoot 变化）经过本函数；
   // handleStatusFilterChange 不经过 → 筛选加载失败保留旧列表不动。
   employeeList.value = []
+  employeesCount.value = 0
+}
+
+/**
+ * 【BF-265 F2】翻页回调（服务端请求 + 清选防跨页批删误删）
+ * @param page 新页码（el-pagination current-change 入参）
+ */
+const handleCurrentChange = (page: number) => {
+  currentPage.value = page
+  // 跨页选择残留防护：旧页选中行在新页不可见，批删会误删（P1-2）
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
+  loadEmployeeList()
+}
+
+/**
+ * 【BF-265 F2】改页大小回调（服务端请求 + 回第 1 页 + 清选）
+ * @param size 新页容量（el-pagination size-change 入参）
+ */
+const handleSizeChange = (size: number) => {
+  pageSize.value = size
+  currentPage.value = 1
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
+  loadEmployeeList()
 }
 
 /**
@@ -393,6 +452,9 @@ const resetFilters = () => {
  */
 const handleStatusFilterChange = () => {
   currentPage.value = 1
+  // 筛选变更同翻页语义：清选防跨筛选残留（P1-2 同因）
+  tableRef.value?.clearSelection()
+  selectedRows.value = []
   loadEmployeeList()
 }
 
@@ -437,6 +499,10 @@ const handleDeleteEmployee = async (row: EmployeeExtended) => {
 }
 
 // ===== 排序编辑与批量删除操作（组合式函数，DR-5 物理提取）=====
+// 【BF-265 F3】deps 扩展三项：
+// - sortModeAvailable: 三条件门控（非根部门 + 无状态筛选 + employeesCount ≤ 100）
+// - preloadForSort: 进入排序模式前 page_size=100 不带 status 预载第 1 页（全量在手）
+// - restorePageAfterSort: 退出排序模式恢复用户原 pageSize 并重载（page_size=100 为临时加载态）
 const {
   isSortMode,
   isSavingSort,
@@ -452,7 +518,22 @@ const {
   tableRef,
   userStore,
   userAPI: { batchUpdateSort: userStore.batchUpdateSort },
-  loadEmployeeList,
+  loadEmployeeList: async () => {
+    await loadEmployeeList()
+  },
+  sortModeAvailable,
+  preloadForSort: async () => {
+    // 临时加载态：快照用户原 pageSize/page，page_size=100 第 1 页无 status 预载
+    pageSizeBeforeSortMode = pageSize.value
+    await loadEmployeeList({ preloadForSortMode: true })
+    pageSize.value = SORT_PRELOAD_PAGE_SIZE
+    currentPage.value = 1
+  },
+  restorePageAfterSort: async () => {
+    // 退出恢复：用户原 pageSize 重载对应页（受 loadSeq 守卫，见 loadEmployeeList）
+    pageSize.value = pageSizeBeforeSortMode
+    await loadEmployeeList()
+  },
 })
 
 /**
@@ -488,26 +569,24 @@ const handleRowClick = (row: EmployeeExtended) => {
 
 /**
  * 监听部门相关属性变化
- * 当部门编码、是否根部门、部门树发生变化时：
+ * 当部门编码、是否根部门发生变化时：
  * 1. 重置筛选条件（清空状态筛选、重置分页）
  * 2. 重新加载人员列表
+ *
+ * 【BF-265 P1-4】departmentTree 依赖已删除——根部门聚合改后端 include_descendants
+ * 单次请求，不再依赖前端树数据就绪时序（消除树加载竞态：原「树未加载则根部门不加载」
+ * 的等待分支整体移除，immediate 即加载）。
  *
  * 设计说明：
  * - 切换部门时重置筛选，避免用户在新部门看到空列表（因为筛选条件可能不匹配）
  * - 保持用户体验一致性：每次切换部门都从"全部"状态开始查看
  */
 watch(
-  [() => props.departmentCode, () => props.isRoot, () => props.departmentTree],
+  [() => props.departmentCode, () => props.isRoot],
   () => {
     // 重置筛选条件（清空状态筛选、重置分页）
     resetFilters()
-    // 根目录时，确保 departmentTree 已加载（有数据）
-    const treeNotEmpty = props.departmentTree && props.departmentTree.length > 0
-    if (props.isRoot && treeNotEmpty) {
-      loadEmployeeList()
-    } else if (!props.isRoot) {
-      loadEmployeeList()
-    }
+    loadEmployeeList()
   },
   { immediate: true },
 )

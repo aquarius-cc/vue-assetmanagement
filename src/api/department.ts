@@ -124,18 +124,18 @@ export const departmentAPI = {
   },
 
   /**
-   * 获取部门下的员工列表
-   * 后端返回格式: { department: {...}, employees_count: number, employees: [...] }
+   * 获取部门下的员工列表（【BF-265 ①A】8 键分页信封）
+   * 后端返回格式: { department, employees_count, employees, page, page_size, total_pages, next, previous }
    *
    * @param department_code 部门编码
-   * @param params 查询参数（可选：status 状态筛选）
-   * @returns 员工列表响应对象
+   * @param params 查询参数（status / include_descendants / page / page_size）
+   * @returns 员工列表响应对象（完整分页信封）
    *
    * 使用示例：
-   *   // 获取全部人员
+   *   // 第 1 页（无分页参数后端强制第 1 页）
    *   getDepartmentEmployeeList('DEP001')
-   *   // 只获取在职人员
-   *   getDepartmentEmployeeList('DEP001', { status: 'active' })
+   *   // 根部门子树聚合 + 翻页
+   *   getDepartmentEmployeeList('DEP001', { include_descendants: true, page: 2 })
    */
   getDepartmentEmployeeList: (
     department_code: string,

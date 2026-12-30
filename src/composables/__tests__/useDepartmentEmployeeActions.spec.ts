@@ -43,6 +43,12 @@ interface SetupOptions {
   userStore?: Partial<DepartmentEmployeeActionsDeps['userStore']>
   userAPI?: Partial<DepartmentEmployeeActionsDeps['userAPI']>
   loadEmployeeList?: () => Promise<void>
+  /** 【BF-265 F3】三条件门控（默认 true 放行；门控拒绝用例传 false） */
+  sortModeAvailable?: boolean
+  /** 【BF-265 F3】进入排序预载回调（默认桩；预载断言用例可覆写计数） */
+  preloadForSort?: () => Promise<void>
+  /** 【BF-265 F3】退出恢复回调（默认桩；恢复断言用例可覆写计数） */
+  restorePageAfterSort?: () => Promise<void>
 }
 
 function setup(options: SetupOptions = {}) {
@@ -63,6 +69,12 @@ function setup(options: SetupOptions = {}) {
     ...options.userAPI,
   }
   const loadEmployeeList = options.loadEmployeeList ?? vi.fn(async () => undefined)
+  // 【BF-265 F3】三新 deps 默认桩（门控放行 + 预载/恢复无副作用）；
+  // 断言分层注：pageSize 恢复不在本 composable spec（deps 注入面无 pageSize），
+  // 归组件级 DepartmentEmployeeList.load.spec.ts——本文件只断言回调被编排调用。
+  const sortModeAvailable = ref(options.sortModeAvailable ?? true)
+  const preloadForSort = options.preloadForSort ?? vi.fn(async () => undefined)
+  const restorePageAfterSort = options.restorePageAfterSort ?? vi.fn(async () => undefined)
   const composable = useDepartmentEmployeeActions({
     employeeList,
     selectedRows,
@@ -70,6 +82,9 @@ function setup(options: SetupOptions = {}) {
     userStore: userStore as DepartmentEmployeeActionsDeps['userStore'],
     userAPI: userAPI as DepartmentEmployeeActionsDeps['userAPI'],
     loadEmployeeList,
+    sortModeAvailable,
+    preloadForSort,
+    restorePageAfterSort,
   })
   return {
     ...composable,
@@ -79,6 +94,9 @@ function setup(options: SetupOptions = {}) {
     userStore,
     userAPI,
     loadEmployeeList,
+    sortModeAvailable,
+    preloadForSort,
+    restorePageAfterSort,
   }
 }
 
@@ -90,44 +108,97 @@ beforeEach(() => {
 })
 
 describe('useDepartmentEmployeeActions', () => {
-  it('进入排序模式保存原始列表并清空选择状态', () => {
+  // 【BF-265 F3】toggleSortMode 改异步 + 门控 + 预载/恢复编排（原同步 originalList 快照语义删除）
+  it('进入排序模式：门控放行 → 预载全量 + 清空选择状态 + 进入', async () => {
     const employees = [makeEmployee('A001', '张三', 0), makeEmployee('A002', '李四', 1)]
-    const { toggleSortMode, isSortMode, selectedRows, tableRef } = setup({
+    const preloadForSort = vi.fn(async () => undefined)
+    const {
+      toggleSortMode,
+      isSortMode,
+      selectedRows,
+      tableRef,
+      preloadForSort: p,
+    } = setup({
       employees,
       selectedRows: [employees[0]],
+      preloadForSort,
     })
-    toggleSortMode()
+    void p // 显式引用防 lint（下方用局部 preloadForSort 断言）
+    await toggleSortMode()
     expect(isSortMode.value).toBe(true)
     expect(selectedRows.value).toEqual([])
     expect(tableRef.value?.clearSelection).toHaveBeenCalled()
+    // 预载编排被调用（page_size=100 全量预载归组件侧，本层只断言编排）
+    expect(preloadForSort).toHaveBeenCalledTimes(1)
   })
 
-  it('tableRef 为 null 时进入排序模式不崩溃', () => {
+  it('tableRef 为 null 时进入排序模式不崩溃', async () => {
     const { toggleSortMode, isSortMode } = setup({ tableRef: null })
-    toggleSortMode()
+    await toggleSortMode()
     expect(isSortMode.value).toBe(true)
   })
 
-  it('退出排序模式仅切换标记，不清空选择', () => {
-    const { toggleSortMode, isSortMode, selectedRows, employeeList, tableRef } = setup()
-    toggleSortMode()
+  it('【BF-265 F3 门控】sortModeAvailable=false → 拒绝进入 + warning 提示 + 不预载', async () => {
+    const preloadForSort = vi.fn(async () => undefined)
+    const {
+      toggleSortMode,
+      isSortMode,
+      preloadForSort: p,
+    } = setup({
+      sortModeAvailable: false,
+      preloadForSort,
+    })
+    void p
+    await toggleSortMode()
+    expect(isSortMode.value).toBe(false) // 未进入
+    expect(mocks.elMessage.warning).toHaveBeenCalled() // 拒绝提示
+    expect(preloadForSort).not.toHaveBeenCalled() // 拒绝路径不预载
+  })
+
+  it('退出排序模式（toggle 第二次）：先关态再恢复编排（restorePageAfterSort）', async () => {
+    const restorePageAfterSort = vi.fn(async () => undefined)
+    const {
+      toggleSortMode,
+      isSortMode,
+      selectedRows,
+      employeeList,
+      tableRef,
+      restorePageAfterSort: r,
+    } = setup({ restorePageAfterSort })
+    void r
+    await toggleSortMode() // 进入
     selectedRows.value = [employeeList.value[0]]
     const clearSelection = (tableRef.value as { clearSelection: ReturnType<typeof vi.fn> })
       .clearSelection
     clearSelection.mockClear()
-    toggleSortMode()
+    await toggleSortMode() // 退出
     expect(isSortMode.value).toBe(false)
-    expect(selectedRows.value).toHaveLength(1)
+    expect(selectedRows.value).toHaveLength(1) // 退出不强制清选（既有语义保持）
     expect(clearSelection).not.toHaveBeenCalled()
+    expect(restorePageAfterSort).toHaveBeenCalledTimes(1) // 恢复原 pageSize 编排被调用
   })
 
-  it('取消排序模式恢复原始排序', () => {
-    const { toggleSortMode, cancelSortMode, isSortMode, employeeList } = setup()
-    toggleSortMode()
-    employeeList.value.reverse()
-    cancelSortMode()
+  it('【BF-265 F3 订正】取消排序模式：先关 isSortMode 再服务端重拉（不信任本地快照）', async () => {
+    const restorePageAfterSort = vi.fn(async () => undefined)
+    const {
+      toggleSortMode,
+      cancelSortMode,
+      isSortMode,
+      employeeList,
+      restorePageAfterSort: r,
+    } = setup({
+      restorePageAfterSort,
+    })
+    void r
+    await toggleSortMode() // 进入
+    employeeList.value.reverse() // 本地乱序（原实现靠 originalList 快照还原）
+    await cancelSortMode()
+    // 先关态：取消后 isSortMode 立即为 false（防 UI 卡排序态）
     expect(isSortMode.value).toBe(false)
-    expect(employeeList.value.map((e) => e.employee_jobcode)).toEqual(['A001', 'A002'])
+    // 服务端重拉编排：不依赖本地 originalList 还原（F3 订正——快照机制已删）
+    expect(restorePageAfterSort).toHaveBeenCalledTimes(1)
+    // 本地乱序不被「还原」（无快照可还原）——真实还原由组件侧重拉响应承载
+    expect(employeeList.value.map((e) => e.employee_jobcode)).toEqual(['A002', 'A001'])
   })
 
   it('moveEmployee 上移交换元素并同步 sort_order', () => {
@@ -152,10 +223,18 @@ describe('useDepartmentEmployeeActions', () => {
     expect(employeeList.value.map((e) => e.employee_jobcode)).toEqual(before)
   })
 
-  it('saveSortOrder 成功提示并退出排序模式且刷新列表', async () => {
-    const { toggleSortMode, saveSortOrder, isSavingSort, isSortMode, userAPI, loadEmployeeList } =
-      setup()
-    toggleSortMode()
+  it('saveSortOrder 成功提示并退出排序模式且恢复分页编排', async () => {
+    const restorePageAfterSort = vi.fn(async () => undefined)
+    const {
+      toggleSortMode,
+      saveSortOrder,
+      isSavingSort,
+      isSortMode,
+      userAPI,
+      restorePageAfterSort: r,
+    } = setup({ restorePageAfterSort })
+    void r
+    await toggleSortMode() // 进入（预载全量）
     await saveSortOrder()
     expect(userAPI.batchUpdateSort).toHaveBeenCalledWith([
       { employee_jobcode: 'A001', sort_order: 0 },
@@ -163,21 +242,33 @@ describe('useDepartmentEmployeeActions', () => {
     ])
     expect(mocks.elMessage.success).toHaveBeenCalledWith('排序保存成功')
     expect(isSortMode.value).toBe(false)
-    expect(loadEmployeeList).toHaveBeenCalled()
+    // 【BF-265 F3】保存成功退出走 restorePageAfterSort（恢复原 pageSize 重载），
+    // 非原 loadEmployeeList 直接刷新（page_size=100 为临时态）
+    expect(restorePageAfterSort).toHaveBeenCalledTimes(1)
     expect(isSavingSort.value).toBe(false)
   })
 
   it('saveSortOrder 失败时提示错误', async () => {
-    const { saveSortOrder, isSavingSort, isSortMode, userAPI, loadEmployeeList } = setup({
+    const restorePageAfterSort = vi.fn(async () => undefined)
+    const {
+      saveSortOrder,
+      isSavingSort,
+      isSortMode,
+      userAPI,
+      restorePageAfterSort: r,
+    } = setup({
       userAPI: {
         batchUpdateSort: vi.fn(async () => {
           throw new Error('network')
         }),
       },
+      restorePageAfterSort,
     })
+    void r
     await saveSortOrder()
     expect(mocks.elMessage.error).toHaveBeenCalledWith('保存排序失败')
-    expect(loadEmployeeList).not.toHaveBeenCalled()
+    // 失败路径不触发恢复编排（isSortMode 在 catch 前未关，用户可重试）
+    expect(restorePageAfterSort).not.toHaveBeenCalled()
     expect(isSavingSort.value).toBe(false)
     expect(isSortMode.value).toBe(false)
     expect(userAPI.batchUpdateSort).toHaveBeenCalledTimes(1)

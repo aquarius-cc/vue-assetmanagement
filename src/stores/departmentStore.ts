@@ -32,7 +32,6 @@ import type {
   DepartmentEmployeeListQueryParams,
 } from '@/types/department'
 import type { DepartmentBatchCreateResult } from '@/api/department'
-import type { EmployeeExtended } from '@/types/user'
 import { ElMessage } from 'element-plus'
 import type { PaginationQuery } from '@/stores/createEntityStore'
 import type { MoveDepartmentParams } from '@/types/department'
@@ -171,32 +170,26 @@ export const batchCreateDepartments = async (
 }
 
 /**
- * 获取部门下的员工列表
+ * 获取部门下的员工列表（【BF-265 ①A】分页信封透传）
  * 通过 Store 层封装 API 调用，统一数据访问入口
- * 后端返回格式: { department, employees_count, employees }
+ * 后端返回格式: 8 键 data 载荷（department/employees_count/employees + 分页元数据）
+ *
+ * 【BF-265】排序单源归后端（selectors order_by sort_order+employee_jobcode 确定性
+ * 排序）——客户端二次 sort 已删除，页内顺序即全局分页顺序。
  *
  * @param departmentCode 部门编码
- * @param params 查询参数（可选：status 状态筛选）
- * @returns 员工列表（按 sort_order 升序）
+ * @param params 查询参数（status 状态筛选 / include_descendants 子树聚合 / page / page_size）
+ * @returns 完整分页信封（调用方消费 employees 当前页 + employees_count 总数 + 分页元数据）
  *
  * 使用示例：
- *   // 获取全部人员
+ *   // 第 1 页（无分页参数后端强制第 1 页）
  *   getDepartmentEmployees('DEP001')
- *   // 只获取在职人员
- *   getDepartmentEmployees('DEP001', { status: 'active' })
+ *   // 根部门子树聚合
+ *   getDepartmentEmployees('DEP001', { include_descendants: true, page: 2 })
  */
 export const getDepartmentEmployees = async (
   departmentCode: string,
   params?: DepartmentEmployeeListQueryParams,
-): Promise<EmployeeExtended[]> => {
-  const response: DepartmentEmployeeListResponse = await departmentAPI.getDepartmentEmployeeList(
-    departmentCode,
-    params,
-  )
-
-  // 从响应中提取 employees 数组（类型安全，无需 as any）
-  const list = response?.employees ?? []
-
-  // 按 sort_order 升序排列，null 值排到最后
-  return list.sort((a, b) => (a.sort_order ?? 999) - (b.sort_order ?? 999))
+): Promise<DepartmentEmployeeListResponse> => {
+  return departmentAPI.getDepartmentEmployeeList(departmentCode, params)
 }

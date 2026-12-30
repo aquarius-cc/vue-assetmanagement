@@ -37,36 +37,56 @@ describe('DepartmentStore 扩展方法', () => {
     vi.clearAllMocks()
   })
 
+  // 【BF-265 ①A】getDepartmentEmployees 改信封透传：返回完整 8 键 DepartmentEmployeeListResponse
+  // （不再提取 employees 数组）；客户端二次 sort 已删除（排序单源归后端 selectors
+  // order_by sort_order+employee_jobcode 确定性排序）——原「sort_order 升序/null 排尾」
+  // 三用例随之改写为「响应序透传」断言（页内顺序即全局分页顺序）。
   describe('getDepartmentEmployees扩展', () => {
-    it('employees为空数组时应返回空数组', async () => {
+    it('employees为空数组时返回信封且employees为空数组', async () => {
       const mockResponse = {
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 0,
         employees: [],
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       }
 
       const { departmentAPI } = await import('@/api/department')
       vi.mocked(departmentAPI.getDepartmentEmployeeList).mockResolvedValue(mockResponse as any)
 
       const result = await getDepartmentEmployees('DEP001')
-      expect(result).toEqual([])
+      // 信封透传：返回完整响应对象（非数组）
+      expect(result).toEqual(mockResponse)
+      expect(result.employees).toEqual([])
+      expect(result.employees_count).toBe(0)
     })
 
-    it('employees的sort_order均为undefined时应保持原始顺序', async () => {
+    it('【BF-265 删二次 sort】响应序透传：客户端不再重排（后端确定性排序单源）', async () => {
       const mockResponse = {
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 2,
         employees: [
           { employee_jobcode: 'EMP001', employee_name: '张三' },
           { employee_jobcode: 'EMP002', employee_name: '李四' },
         ],
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       }
 
       const { departmentAPI } = await import('@/api/department')
       vi.mocked(departmentAPI.getDepartmentEmployeeList).mockResolvedValue(mockResponse as any)
 
       const result = await getDepartmentEmployees('DEP001')
-      expect(result).toHaveLength(2)
+      expect(result.employees).toHaveLength(2)
+      // 响应序逐字保留（原客户端 sort 已删——sort_order 乱序输入也不重排）
+      expect(result.employees[0].employee_jobcode).toBe('EMP001')
+      expect(result.employees[1].employee_jobcode).toBe('EMP002')
     })
   })
 
@@ -166,9 +186,13 @@ describe('DepartmentStore 扩展方法', () => {
       expect(departmentAPI.sortDepartments).toHaveBeenCalledWith(sortData)
     })
 
-    it('应该调用getDepartmentEmployees获取部门人员', async () => {
+    // 【BF-265 ①A】以下 6 用例随信封透传 + 删二次 sort 改写：
+    // 原「result 为数组 + 客户端排序」断言改「信封对象 + 响应序透传」。
+    // 排序语义单源归后端（selectors order_by sort_order+employee_jobcode），
+    // 客户端不再重排——原「sort_order 升序/null 排尾」三例并为一例响应序断言。
+    it('应该调用getDepartmentEmployees获取部门人员（信封透传）', async () => {
       const mockResponse = {
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 2,
         employees: [
           {
@@ -182,6 +206,11 @@ describe('DepartmentStore 扩展方法', () => {
             sort_order: 2,
           },
         ],
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       }
 
       const { departmentAPI } = await import('@/api/department')
@@ -190,19 +219,26 @@ describe('DepartmentStore 扩展方法', () => {
       const result = await getDepartmentEmployees('DEP001')
 
       expect(departmentAPI.getDepartmentEmployeeList).toHaveBeenCalledWith('DEP001', undefined)
-      expect(result).toHaveLength(2)
-      expect(result[0].employee_name).toBe('张三')
+      // 信封透传：result 为完整响应对象（非数组）
+      expect(result.employees).toHaveLength(2)
+      expect(result.employees[0].employee_name).toBe('张三')
+      expect(result.employees_count).toBe(2)
     })
 
-    it('应该按sort_order升序排列员工', async () => {
+    it('【BF-265 删二次 sort】sort_order 乱序响应序透传（后端确定性排序单源）', async () => {
       const mockResponse = {
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 3,
         employees: [
           { employee_jobcode: 'EMP001', employee_name: '张三', sort_order: 3 },
           { employee_jobcode: 'EMP002', employee_name: '李四', sort_order: 1 },
           { employee_jobcode: 'EMP003', employee_name: '王五', sort_order: 2 },
         ],
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       }
 
       const { departmentAPI } = await import('@/api/department')
@@ -210,34 +246,46 @@ describe('DepartmentStore 扩展方法', () => {
 
       const result = await getDepartmentEmployees('DEP001')
 
-      expect(result[0].employee_name).toBe('李四')
-      expect(result[1].employee_name).toBe('王五')
-      expect(result[2].employee_name).toBe('张三')
+      // 客户端不重排：响应序逐字保留（原客户端 sort 已删，排序归后端）
+      expect(result.employees[0].employee_name).toBe('张三')
+      expect(result.employees[1].employee_name).toBe('李四')
+      expect(result.employees[2].employee_name).toBe('王五')
     })
 
-    it('sort_order为null的员工应排到最后', async () => {
+    it('【BF-265】sort_order 为 null 的行同样响应序透传（不再客户端排尾）', async () => {
       const mockResponse = {
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 2,
         employees: [
           { employee_jobcode: 'EMP001', employee_name: '张三', sort_order: null },
           { employee_jobcode: 'EMP002', employee_name: '李四', sort_order: 1 },
         ],
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       }
 
       const { departmentAPI } = await import('@/api/department')
       vi.mocked(departmentAPI.getDepartmentEmployeeList).mockResolvedValue(mockResponse as any)
       const result = await getDepartmentEmployees('DEP001')
 
-      expect(result[0].employee_name).toBe('李四')
-      expect(result[1].employee_name).toBe('张三')
+      // 响应序透传（原「null 排最后」客户端逻辑已删——后端 sort_order 非空无此场景）
+      expect(result.employees[0].employee_name).toBe('张三')
+      expect(result.employees[1].employee_name).toBe('李四')
     })
 
-    it('应该处理employees为null的情况', async () => {
+    it('应该处理employees为null的情况（信封透传，调用方兜底）', async () => {
       const mockResponse = {
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 0,
         employees: null,
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       }
 
       const { departmentAPI } = await import('@/api/department')
@@ -245,13 +293,21 @@ describe('DepartmentStore 扩展方法', () => {
 
       const result = await getDepartmentEmployees('DEP001')
 
-      expect(result).toEqual([])
+      // 信封透传：employees 原样保留（null 兜底归消费方 DepartmentEmployeeList.vue
+      // 的 response.employees ?? []，store 层不吞键不改值）
+      expect(result.employees).toBeNull()
+      expect(result.employees_count).toBe(0)
     })
 
-    it('应该处理employees为undefined的情况', async () => {
+    it('应该处理employees为undefined的情况（信封透传，调用方兜底）', async () => {
       const mockResponse = {
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 0,
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       }
 
       const { departmentAPI } = await import('@/api/department')
@@ -259,21 +315,36 @@ describe('DepartmentStore 扩展方法', () => {
 
       const result = await getDepartmentEmployees('DEP001')
 
-      expect(result).toEqual([])
+      expect(result.employees).toBeUndefined()
+      expect(result.employees_count).toBe(0)
     })
 
-    it('getDepartmentEmployees应传递筛选参数', async () => {
+    it('getDepartmentEmployees应传递筛选与分页参数（BF-265 扩展）', async () => {
       const { departmentAPI } = await import('@/api/department')
       vi.mocked(departmentAPI.getDepartmentEmployeeList).mockResolvedValue({
-        department: 'DEP001',
+        department: { department_code: 'DEP001' },
         employees_count: 1,
         employees: [{ employee_jobcode: 'EMP001', employee_name: '张三', sort_order: 1 }],
+        page: 1,
+        page_size: 20,
+        total_pages: 1,
+        next: null,
+        previous: null,
       } as any)
 
-      await getDepartmentEmployees('DEP001', { status: 'active' })
+      // status 筛选 + 分页 + 子树聚合全参数透传
+      await getDepartmentEmployees('DEP001', {
+        status: 'active',
+        page: 2,
+        page_size: 50,
+        include_descendants: true,
+      })
 
       expect(departmentAPI.getDepartmentEmployeeList).toHaveBeenCalledWith('DEP001', {
         status: 'active',
+        page: 2,
+        page_size: 50,
+        include_descendants: true,
       })
     })
   })

@@ -90,6 +90,21 @@ describe('departmentAPI', () => {
     expect(mockRequest.get).toHaveBeenCalledWith('/users/departments/DEP001/employees/', undefined)
   })
 
+  it('【BF-265 ②(i)/③(a)】getDepartmentEmployeeList 透传分页与子树参数', async () => {
+    await departmentAPI.getDepartmentEmployeeList('DEP001', {
+      page: 2,
+      page_size: 50,
+      include_descendants: true,
+      status: 'active',
+    })
+    expect(mockRequest.get).toHaveBeenCalledWith('/users/departments/DEP001/employees/', {
+      page: 2,
+      page_size: 50,
+      include_descendants: true,
+      status: 'active',
+    })
+  })
+
   it('getDepartmentTree calls GET /users/departments/tree/', async () => {
     await departmentAPI.getDepartmentTree()
     expect(mockRequest.get).toHaveBeenCalledWith('/users/departments/tree/', undefined)

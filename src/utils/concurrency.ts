@@ -2,14 +2,11 @@
  * @file 通用并发分批执行工具（分批循环单源，DR-2）
  * @module src/utils/concurrency
  * @exports
- *   - DEFAULT_CONCURRENCY: 默认并发上限
  *   - BatchOutcome: 单项结算结果（ok 判别联合）
  *   - runBatches: 固定大小分批执行（单源分批循环）
- *   - mapWithConcurrency: fail-fast 保序映射（Promise.all 等价语义）
  *   - settleWithConcurrency: 全批结算（错误收集为 Outcome）
  * @callers
  *   - utils/SubmitBatch（批量创建失败收集）
- *   - components/componentsdetails/components/DepartmentEmployeeList（根部门并发拉取）
  * @dependsOn
  *   - 无外部依赖
  * @description
@@ -18,10 +15,12 @@
  *   固定大小分批、批内 Promise.all/Promise.allSettled、结果按输入索引保序。
  *   stopOnError=true 时首批失败即抛（与 Promise.all 语义一致，调用方无需感知
  *   批结构）；false 时全批结算，失败项以 { ok: false, error } 形态保留索引。
+ *
+ *   【BF-265 裁决②】mapWithConcurrency + DEFAULT_CONCURRENCY 已删除——唯一消费方
+ *   DepartmentEmployeeList 根部门并发拉取改后端 include_descendants 子树单查询
+ *   （③(a) 后端子树聚合），前端无并发映射场景；runBatches/settleWithConcurrency
+ *   保留（SubmitBatch 仍消费）。登记留痕见 complete-patterns.md A-67 补注。
  */
-
-/** 默认并发上限（与 SubmitBatch 既有 concurrency 默认值一致） */
-export const DEFAULT_CONCURRENCY = 5
 
 /** 单项结算结果：成功携带 value，失败携带原始 error（不转字符串，调用方自取） */
 export type BatchOutcome<T> = { ok: true; value: T } | { ok: false; error: unknown }
@@ -66,27 +65,6 @@ export async function runBatches<T, R>(
   }
 
   return outcomes
-}
-
-/**
- * 并发上限受控的保序映射（fail-fast）。
- * 任一失败即整体抛出——与既有 Promise.all 调用方语义完全一致。
- * @param items 输入列表
- * @param limit 并发上限
- * @param worker 单项处理函数
- * @returns 与 items 等长的结果数组（全部成功时）
- */
-export async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const outcomes = await runBatches(items, limit, worker, true)
-  return outcomes.map((outcome) => {
-    // 不可达分支：fail-fast 已在 runBatches 内抛出，此处仅作类型收窄
-    if (!outcome.ok) throw outcome.error
-    return outcome.value
-  })
 }
 
 /**

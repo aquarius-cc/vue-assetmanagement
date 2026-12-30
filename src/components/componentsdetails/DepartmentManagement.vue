@@ -95,7 +95,6 @@
           :department-code="selectedDepartment.department_code"
           :department-name="selectedDepartment.department_name"
           :is-root="selectedDepartment.level === 0"
-          :department-tree="departmentTree"
         />
       </template>
     </div>
