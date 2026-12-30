@@ -195,7 +195,14 @@ type _DepartmentEmployeeListResponseContractCheck =
     : false
 
 type _AssertDepartmentEmployeeListResponse<T extends true> = T
-const _departmentEmployeeListResponseLock: _AssertDepartmentEmployeeListResponse<_DepartmentEmployeeListResponseContractCheck> = true
+
+/**
+ * 契约锁（BF-263 范式）：export type 承载编译期断言——键集漂移即 TS2344 红。
+ * 以 export type 而非 const 锁承载：tsconfig.app.json noUnusedLocals 下未消费
+ * 的 const 触发 TS6133（CI vue-tsc --build 判红），type 别名导出无此虞。
+ */
+export type DepartmentEmployeeListResponseContractCheck =
+  _AssertDepartmentEmployeeListResponse<_DepartmentEmployeeListResponseContractCheck>
 
 export interface DepartmentEmployeeListQueryParams {
   status?: 'active' | 'left' | 'retirement' | ''
