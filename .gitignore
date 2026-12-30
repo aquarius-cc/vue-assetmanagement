@@ -32,6 +32,8 @@ graphify-out/
 
 /cypress/videos/
 /cypress/screenshots/
+# Playwright 本地登录态（storage-state.json 含 JWT/csrftoken 活凭据，永不入库）+ 手动导出说明
+/e2e/
 everything-claude-code/
 
 # Editor directories and files
