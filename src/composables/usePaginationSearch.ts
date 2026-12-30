@@ -23,6 +23,15 @@ import type { PaginationQuery } from '@/stores/createEntityStore'
 import { logError } from '@/utils/logger'
 import { notifyCallerError } from '@/utils/errorHandler'
 
+// ======================== 常量定义 ========================
+
+/**
+ * [BF-268/DR-1] 关键词态查询参数默认键名（单源）。
+ * 后端 DRF SearchFilter 与 useSmartListConfig 默认口径为 'search'；
+ * 后端手读 ?keyword= 的页面（资产平铺、出库记录）显式设 searchParamName: 'keyword'。
+ */
+export const DEFAULT_SEARCH_PARAM_NAME = 'search'
+
 // ======================== 类型定义 ========================
 
 export interface PaginationData {
@@ -78,7 +87,7 @@ export function usePaginationSearch<T>(config: PaginationSearchConfig<T>) {
     store,
     search: searchConfig,
     pageSizeOptions = PAGE_SIZE_OPTIONS,
-    searchParamName = 'search',
+    searchParamName = DEFAULT_SEARCH_PARAM_NAME,
   } = config
   const messages = {
     loadFailed: '加载数据失败',

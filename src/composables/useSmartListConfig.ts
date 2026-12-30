@@ -11,7 +11,7 @@
  *   - stores/createEntityStore: PaginationQuery 类型
  */
 import { computed } from 'vue'
-import type { PaginationSearchConfig } from './usePaginationSearch'
+import { DEFAULT_SEARCH_PARAM_NAME, type PaginationSearchConfig } from './usePaginationSearch'
 import type { PaginationQuery } from '@/stores/createEntityStore'
 import { DEFAULT_PAGE_SIZE } from '@/utils/pagination'
 
@@ -64,7 +64,7 @@ export function useSmartListConfig<T>(options: SmartListConfigOptions<T>) {
     defaultPageSize = DEFAULT_PAGE_SIZE,
     messages: msgOverrides,
     searchExtraParams,
-    searchParamName = 'search',
+    searchParamName = DEFAULT_SEARCH_PARAM_NAME,
   } = options
 
   const messages = {
