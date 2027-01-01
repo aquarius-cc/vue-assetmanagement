@@ -339,7 +339,7 @@ describe('useNotificationConnection [BF-095/I-9]', () => {
       const encoded = encodeURIComponent(jobcode)
       // 验证编码结果包含百分号序列（具体长度依赖运行时 Unicode 编码，不断言精确长度）
       expect(encoded).toContain('%')
-      expect(encoded).not.toBe(jobcode)  // 确认已编码
+      expect(encoded).not.toBe(jobcode) // 确认已编码
     })
 
     it('encodes jobcode with hash (#)', () => {
