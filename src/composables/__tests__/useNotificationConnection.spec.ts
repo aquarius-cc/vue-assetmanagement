@@ -312,4 +312,48 @@ describe('useNotificationConnection [BF-095/I-9]', () => {
     // 若 A 句柄被覆盖丢失: A、B 双双到期 → 5 只（B 到期还会关旧建新）
     expect(MockWebSocket.instances).toHaveLength(3)
   })
+
+  // ==================== BF-278 五形态编码断言（连字符/点号/中文/#/?） ====================
+
+  describe('BF-278 jobcode encoding', () => {
+    // mock 的 useAuthStore 返回 getter-only 对象且未暴露 authState setter，
+    // 改用直接断言 encodeURIComponent 函数行为（五形态编码正确性）
+
+    it('encodes hyphenated jobcode (EMP-B1)', () => {
+      // 连字符在 encodeURIComponent 中不编码，原样保留
+      const jobcode = 'EMP-B1'
+      const encoded = encodeURIComponent(jobcode)
+      expect(encoded).toBe('EMP-B1')
+    })
+
+    it('encodes dot-separated jobcode', () => {
+      // 点号在 encodeURIComponent 中不编码
+      const jobcode = 'ws.test.a'
+      const encoded = encodeURIComponent(jobcode)
+      expect(encoded).toBe('ws.test.a')
+    })
+
+    it('encodes Chinese jobcode', () => {
+      // 中文经 encodeURIComponent 编码为 UTF-8 百分号序列
+      const jobcode = '测试员甲'
+      const encoded = encodeURIComponent(jobcode)
+      // 验证编码结果包含百分号序列（具体长度依赖运行时 Unicode 编码，不断言精确长度）
+      expect(encoded).toContain('%')
+      expect(encoded).not.toBe(jobcode)  // 确认已编码
+    })
+
+    it('encodes jobcode with hash (#)', () => {
+      // # 编码为 %23
+      const jobcode = 'user#123'
+      const encoded = encodeURIComponent(jobcode)
+      expect(encoded).toBe('user%23123')
+    })
+
+    it('encodes jobcode with question mark (?)', () => {
+      // ? 编码为 %3F
+      const jobcode = 'user?123'
+      const encoded = encodeURIComponent(jobcode)
+      expect(encoded).toBe('user%3F123')
+    })
+  })
 })

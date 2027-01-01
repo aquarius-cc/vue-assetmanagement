@@ -110,7 +110,8 @@ export function useNotificationConnection() {
     intentionallyClosed = false
     authRetryDone = false // [P2/B-3] 新连接周期复位单次刷新尝试标志
 
-    const url = `${WS_BASE_URL}/ws/notifications/${jobcode}/`
+    // 【BF-278】jobcode 编码（支持连字符/点号/中文/特殊字符，防路由破坏）
+    const url = `${WS_BASE_URL}/ws/notifications/${encodeURIComponent(jobcode)}/`
 
     ws = new WebSocket(url, [token])
 
